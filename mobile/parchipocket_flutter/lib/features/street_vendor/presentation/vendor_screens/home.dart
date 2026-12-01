@@ -5,6 +5,7 @@ class VendorHomeScreen extends StatelessWidget {
   final AppState state;
   @override
   Widget build(BuildContext context) {
+    unawaited(state.ensureBillsLoaded(loadAll: true));
     final isCloudAuthenticated = !state.isDemoMode && state.isAuthenticated;
     final bills =
         state.bills.where((bill) => bill.store == state.vendorName).toList();

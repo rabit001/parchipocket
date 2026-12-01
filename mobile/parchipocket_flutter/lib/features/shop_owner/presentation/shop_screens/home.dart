@@ -5,6 +5,7 @@ class ShopHomeScreen extends StatelessWidget {
   final AppState state;
   @override
   Widget build(BuildContext context) {
+    unawaited(state.ensureBillsLoaded(loadAll: true));
     final isCloudAuthenticated = !state.isDemoMode && state.isAuthenticated;
     final todayBills = state.shopBills
         .where((b) => state.isSameDay(b.createdAt, DateTime.now()))

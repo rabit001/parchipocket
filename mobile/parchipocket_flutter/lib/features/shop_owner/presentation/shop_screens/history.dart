@@ -10,6 +10,13 @@ class BillHistoryScreen extends StatefulWidget {
 class _BillHistoryScreenState extends State<BillHistoryScreen> {
   final TextEditingController search = TextEditingController();
   String filter = 'All';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.state.ensureBillsLoaded());
+  }
+
   @override
   void dispose() {
     search.dispose();
@@ -73,6 +80,25 @@ class _BillHistoryScreenState extends State<BillHistoryScreen> {
                             icon: Icons.receipt_long_outlined,
                             onTap: () => widget.state.openBill(bill));
                       })),
+          if (widget.state.hasMoreBills) ...<Widget>[
+            const SizedBox(height: 8),
+            Center(
+              child: widget.state.isLoadingMoreBills
+                  ? const Padding(
+                      padding: EdgeInsets.all(8),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  : TextButton.icon(
+                      onPressed: () => widget.state.loadMoreBills(),
+                      icon: const Icon(Icons.expand_more, size: 18),
+                      label: const Text('Load older bills'),
+                    ),
+            ),
+          ],
         ]));
   }
 }

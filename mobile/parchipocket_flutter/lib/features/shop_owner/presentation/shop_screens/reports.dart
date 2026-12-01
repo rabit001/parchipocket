@@ -5,6 +5,8 @@ class SalesReportsScreen extends StatelessWidget {
   final AppState state;
   @override
   Widget build(BuildContext context) {
+    unawaited(state.ensureBillsLoaded(loadAll: true));
+    unawaited(state.ensureExpensesLoaded(loadAll: true));
     final bills = state.shopBills;
     final count = bills.length;
     return PpScaffold(

@@ -10,6 +10,13 @@ class BillsScreen extends StatefulWidget {
 class _BillsScreenState extends State<BillsScreen> {
   final TextEditingController search = TextEditingController();
   String filter = 'All';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.state.ensureBillsLoaded());
+  }
+
   @override
   void dispose() {
     search.dispose();

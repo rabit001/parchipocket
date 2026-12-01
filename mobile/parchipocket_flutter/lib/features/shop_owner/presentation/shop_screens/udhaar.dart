@@ -4,7 +4,9 @@ class UdhaarScreen extends StatelessWidget {
   const UdhaarScreen({super.key, required this.state});
   final AppState state;
   @override
-  Widget build(BuildContext context) => PpScaffold(
+  Widget build(BuildContext context) {
+    unawaited(state.ensureBillsLoaded(loadAll: true));
+    return PpScaffold(
       state: state,
       title: 'Udhaar & pending',
       showBack: false,
@@ -63,6 +65,7 @@ class UdhaarScreen extends StatelessWidget {
                             child: const Text('Mark settled'))),
                   ]))),
       ]));
+  }
 }
 
 class ConfirmSettlementScreen extends StatefulWidget {

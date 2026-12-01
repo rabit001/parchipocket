@@ -9,6 +9,13 @@ class VendorSalesScreen extends StatefulWidget {
 
 class _VendorSalesScreenState extends State<VendorSalesScreen> {
   String period = 'Today';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.state.ensureBillsLoaded(loadAll: true));
+  }
+
   @override
   Widget build(BuildContext context) {
     final bills = widget.state.bills

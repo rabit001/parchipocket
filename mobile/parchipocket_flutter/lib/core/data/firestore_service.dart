@@ -37,17 +37,19 @@ class ReceiptClaimException implements Exception {
   String toString() => message;
 }
 
-class HouseholdExpensePage {
-  const HouseholdExpensePage({
+class FirestorePage<T> {
+  const FirestorePage({
     required this.items,
     this.lastDocument,
     required this.hasMore,
   });
 
-  final List<HouseholdExpense> items;
+  final List<T> items;
   final DocumentSnapshot<Map<String, dynamic>>? lastDocument;
   final bool hasMore;
 }
+
+typedef HouseholdExpensePage = FirestorePage<HouseholdExpense>;
 
 class FirestoreService {
   FirestoreService({FirebaseFirestore? firestore, FirebaseAuth? auth})
@@ -855,67 +857,151 @@ class FirestoreService {
       }
     }
     final writeUid = _docUid(doc);
-    return snapshot.docs.map((docSnap) {
-      if (_snapHasPendingWrites(docSnap)) {
-        _pendingBillWrites.add(docSnap.id);
+    return snapshot.docs
+        .map((docSnap) => _trackAndMapBill(docSnap, writeUid))
+        .toList();
+  }
+
+  DemoBill _trackAndMapBill(
+    QueryDocumentSnapshot<Map<String, dynamic>> docSnap,
+    String writeUid,
+  ) {
+    if (_snapHasPendingWrites(docSnap)) {
+      _pendingBillWrites.add(docSnap.id);
+      lastOperationWasOffline = true;
+      _listenToPendingDocument(
+        docSnap.reference,
+        docSnap.id,
+        writeUid,
+        (id, uid) {
+          _pendingBillWrites.remove(id);
+          onBillSynced?.call(id, uid);
+        },
+        (id, uid, err) {
+          _pendingBillWrites.remove(id);
+          onBillRejected?.call(id, uid, err);
+        },
+      );
+    }
+    final data = docSnap.data();
+    final itemsData = (data['items'] as List<dynamic>? ?? [])
+        .map((item) => BillLine(
+              name: item['name'] as String? ?? '',
+              quantity: (item['quantity'] as num?)?.toInt() ?? 1,
+              unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0.0,
+            ))
+        .toList();
+
+    final createdAtTs = data['createdAt'];
+    DateTime createdAt = DateTime.now();
+    if (createdAtTs is Timestamp) {
+      createdAt = createdAtTs.toDate();
+    } else if (createdAtTs is String) {
+      createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
+    }
+
+    final settledAtTs = data['settledAt'];
+    DateTime? settledAt;
+    if (settledAtTs is Timestamp) {
+      settledAt = settledAtTs.toDate();
+    } else if (settledAtTs is String) {
+      settledAt = DateTime.tryParse(settledAtTs);
+    }
+
+    final isSaved = docSnap.metadata.hasPendingWrites
+        ? false
+        : (data['isSaved'] as bool? ?? true);
+
+    return DemoBill(
+      // The Firestore document path is the authoritative bill identity.
+      id: docSnap.id,
+      store: data['store'] as String? ?? '',
+      items: itemsData,
+      createdAt: createdAt,
+      paymentMode: data['paymentMode'] as String? ?? 'Cash',
+      customerPhone: data['customerPhone'] as String? ?? '',
+      isUdhaar: data['isUdhaar'] as bool? ?? false,
+      isSettled: data['isSettled'] as bool? ?? false,
+      settledAt: settledAt,
+      isSaved: isSaved,
+    );
+  }
+
+  Future<FirestorePage<DemoBill>> loadBillsPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = 50,
+  }) async {
+    if (limit <= 0) {
+      return const FirestorePage<DemoBill>(items: <DemoBill>[], hasMore: false);
+    }
+    try {
+      final doc = _userDoc;
+      if (doc == null) {
+        return const FirestorePage<DemoBill>(
+            items: <DemoBill>[], hasMore: false);
+      }
+      Query<Map<String, dynamic>> query =
+          doc.collection('bills').orderBy('createdAt', descending: true);
+      if (startAfter != null) {
+        query = query.startAfterDocument(startAfter);
+      }
+      query = query.limit(limit);
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      if (isOfflineMode) {
         lastOperationWasOffline = true;
-        _listenToPendingDocument(
-          docSnap.reference,
-          docSnap.id,
-          writeUid,
-          (id, uid) {
-            _pendingBillWrites.remove(id);
-            onBillSynced?.call(id, uid);
-          },
-          (id, uid, err) {
-            _pendingBillWrites.remove(id);
-            onBillRejected?.call(id, uid, err);
-          },
+        try {
+          snapshot = await query.get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          return const FirestorePage<DemoBill>(
+            items: <DemoBill>[],
+            lastDocument: null,
+            hasMore: false,
+          );
+        }
+      } else {
+        try {
+          snapshot = await query.get();
+          lastOperationWasOffline = false;
+        } catch (e) {
+          if (_isNetworkOrOfflineError(e)) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              return const FirestorePage<DemoBill>(
+                items: <DemoBill>[],
+                lastDocument: null,
+                hasMore: false,
+              );
+            }
+          } else {
+            rethrow;
+          }
+        }
+      }
+      final writeUid = _docUid(doc);
+      final items = snapshot.docs
+          .map((docSnap) => _trackAndMapBill(docSnap, writeUid))
+          .toList();
+      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final hasMore = snapshot.docs.length == limit;
+      return FirestorePage<DemoBill>(
+        items: items,
+        lastDocument: lastDoc,
+        hasMore: hasMore,
+      );
+    } catch (e) {
+      if ((e is FirebaseException && e.code == 'no-app') ||
+          e.toString().contains('no-app')) {
+        final fallbackItems = await loadBills();
+        return FirestorePage<DemoBill>(
+          items: fallbackItems,
+          hasMore: false,
         );
       }
-      final data = docSnap.data();
-      final itemsData = (data['items'] as List<dynamic>? ?? [])
-          .map((item) => BillLine(
-                name: item['name'] as String? ?? '',
-                quantity: (item['quantity'] as num?)?.toInt() ?? 1,
-                unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0.0,
-              ))
-          .toList();
-
-      final createdAtTs = data['createdAt'];
-      DateTime createdAt = DateTime.now();
-      if (createdAtTs is Timestamp) {
-        createdAt = createdAtTs.toDate();
-      } else if (createdAtTs is String) {
-        createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
-      }
-
-      final settledAtTs = data['settledAt'];
-      DateTime? settledAt;
-      if (settledAtTs is Timestamp) {
-        settledAt = settledAtTs.toDate();
-      } else if (settledAtTs is String) {
-        settledAt = DateTime.tryParse(settledAtTs);
-      }
-
-      final isSaved = docSnap.metadata.hasPendingWrites
-          ? false
-          : (data['isSaved'] as bool? ?? true);
-
-      return DemoBill(
-        // The Firestore document path is the authoritative bill identity.
-        id: docSnap.id,
-        store: data['store'] as String? ?? '',
-        items: itemsData,
-        createdAt: createdAt,
-        paymentMode: data['paymentMode'] as String? ?? 'Cash',
-        customerPhone: data['customerPhone'] as String? ?? '',
-        isUdhaar: data['isUdhaar'] as bool? ?? false,
-        isSettled: data['isSettled'] as bool? ?? false,
-        settledAt: settledAt,
-        isSaved: isSaved,
-      );
-    }).toList();
+      rethrow;
+    }
   }
 
   // Expenses serialization & persistence
@@ -1050,40 +1136,125 @@ class FirestoreService {
       }
     }
     final writeUid = _docUid(doc);
-    return snapshot.docs.map((docSnap) {
-      if (_snapHasPendingWrites(docSnap)) {
-        _pendingExpenseWrites.add(docSnap.id);
+    return snapshot.docs
+        .map((docSnap) => _trackAndMapExpense(docSnap, writeUid))
+        .toList();
+  }
+
+  DemoExpense _trackAndMapExpense(
+    QueryDocumentSnapshot<Map<String, dynamic>> docSnap,
+    String writeUid,
+  ) {
+    if (_snapHasPendingWrites(docSnap)) {
+      _pendingExpenseWrites.add(docSnap.id);
+      lastOperationWasOffline = true;
+      _listenToPendingDocument(
+        docSnap.reference,
+        docSnap.id,
+        writeUid,
+        (id, uid) {
+          _pendingExpenseWrites.remove(id);
+          onExpenseSynced?.call(id, uid);
+        },
+        (id, uid, err) {
+          _pendingExpenseWrites.remove(id);
+          onExpenseRejected?.call(id, uid, err);
+        },
+      );
+    }
+    final data = docSnap.data();
+    final createdAtTs = data['createdAt'];
+    DateTime createdAt = DateTime.now();
+    if (createdAtTs is Timestamp) {
+      createdAt = createdAtTs.toDate();
+    } else if (createdAtTs is String) {
+      createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
+    }
+    return DemoExpense(
+      id: docSnap.id,
+      title: data['title'] as String? ?? '',
+      category: data['category'] as String? ?? '',
+      amount: (data['amount'] as num?)?.toDouble() ?? 0.0,
+      createdAt: createdAt,
+    );
+  }
+
+  Future<FirestorePage<DemoExpense>> loadExpensesPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = 50,
+  }) async {
+    if (limit <= 0) {
+      return const FirestorePage<DemoExpense>(
+          items: <DemoExpense>[], hasMore: false);
+    }
+    try {
+      final doc = _userDoc;
+      if (doc == null) {
+        return const FirestorePage<DemoExpense>(
+            items: <DemoExpense>[], hasMore: false);
+      }
+      Query<Map<String, dynamic>> query =
+          doc.collection('expenses').orderBy('createdAt', descending: true);
+      if (startAfter != null) {
+        query = query.startAfterDocument(startAfter);
+      }
+      query = query.limit(limit);
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      if (isOfflineMode) {
         lastOperationWasOffline = true;
-        _listenToPendingDocument(
-          docSnap.reference,
-          docSnap.id,
-          writeUid,
-          (id, uid) {
-            _pendingExpenseWrites.remove(id);
-            onExpenseSynced?.call(id, uid);
-          },
-          (id, uid, err) {
-            _pendingExpenseWrites.remove(id);
-            onExpenseRejected?.call(id, uid, err);
-          },
+        try {
+          snapshot = await query.get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          return const FirestorePage<DemoExpense>(
+            items: <DemoExpense>[],
+            lastDocument: null,
+            hasMore: false,
+          );
+        }
+      } else {
+        try {
+          snapshot = await query.get();
+          lastOperationWasOffline = false;
+        } catch (e) {
+          if (_isNetworkOrOfflineError(e)) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              return const FirestorePage<DemoExpense>(
+                items: <DemoExpense>[],
+                lastDocument: null,
+                hasMore: false,
+              );
+            }
+          } else {
+            rethrow;
+          }
+        }
+      }
+      final writeUid = _docUid(doc);
+      final items = snapshot.docs
+          .map((docSnap) => _trackAndMapExpense(docSnap, writeUid))
+          .toList();
+      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final hasMore = snapshot.docs.length == limit;
+      return FirestorePage<DemoExpense>(
+        items: items,
+        lastDocument: lastDoc,
+        hasMore: hasMore,
+      );
+    } catch (e) {
+      if ((e is FirebaseException && e.code == 'no-app') ||
+          e.toString().contains('no-app')) {
+        final fallbackItems = await loadExpenses();
+        return FirestorePage<DemoExpense>(
+          items: fallbackItems,
+          hasMore: false,
         );
       }
-      final data = docSnap.data();
-      final createdAtTs = data['createdAt'];
-      DateTime createdAt = DateTime.now();
-      if (createdAtTs is Timestamp) {
-        createdAt = createdAtTs.toDate();
-      } else if (createdAtTs is String) {
-        createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
-      }
-      return DemoExpense(
-        id: docSnap.id,
-        title: data['title'] as String? ?? '',
-        category: data['category'] as String? ?? '',
-        amount: (data['amount'] as num?)?.toDouble() ?? 0.0,
-        createdAt: createdAt,
-      );
-    }).toList();
+      rethrow;
+    }
   }
 
   // Personal household spending is separate from seller business expenses.

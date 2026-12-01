@@ -724,11 +724,14 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       expect(service.profileReads, 1);
-      expect(service.billReads, 1);
+      expect(service.billReads, 0);
       expect(service.claimedReceiptReads, 1);
       expect(state.profileStatus, CloudProfileStatus.loaded);
       expect(state.page, 'customerHome');
       expect(state.isDemoMode, isFalse);
+
+      await state.ensureBillsLoaded();
+      expect(service.billReads, 1);
       await auth.events.close();
       state.dispose();
     });
