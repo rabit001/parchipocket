@@ -506,7 +506,7 @@ void main() {
       );
       await tester.pump();
 
-      expect(find.text('SPENT THIS MONTH'), findsOneWidget);
+      expect(find.text('Spent this month'), findsOneWidget);
       expect(find.text('₹7500'), findsOneWidget);
       expect(find.textContaining('75 purchase entries this month'), findsOneWidget);
       await tester.scrollUntilVisible(
