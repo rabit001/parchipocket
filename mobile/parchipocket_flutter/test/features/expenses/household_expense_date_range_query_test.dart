@@ -833,5 +833,34 @@ void main() {
       final ids = results.map((e) => e.id).toSet();
       expect(ids.length, 12); // No duplicates
     });
+
+    // Test 17: loadHouseholdExpensesByExpenseDateRange skips createdAt-only records & honors offline mode
+    test('17. loadHouseholdExpensesByExpenseDateRange queries expenseDate only and honors isOfflineMode', () async {
+      store.add(<String, dynamic>{
+        'id': 'exp-date-match',
+        'title': 'Backdated into Oct',
+        'category': 'Groceries',
+        'amount': 120.0,
+        'expenseDate': Timestamp.fromDate(DateTime(2026, 10, 15)),
+        'createdAt': Timestamp.fromDate(DateTime(2026, 9, 25)),
+      });
+      store.add(<String, dynamic>{
+        'id': 'created-at-only',
+        'title': 'Legacy Oct without expenseDate',
+        'category': 'Groceries',
+        'amount': 80.0,
+        'createdAt': Timestamp.fromDate(DateTime(2026, 10, 10)),
+      });
+
+      service.isOfflineMode = true;
+      final results = await service.loadHouseholdExpensesByExpenseDateRange(
+        DateTime(2026, 10, 1),
+        DateTime(2026, 11, 1),
+      );
+
+      expect(service.lastOperationWasOffline, isTrue);
+      expect(results.map((e) => e.id).toList(), ['exp-date-match']);
+      service.isOfflineMode = false;
+    });
   });
 }

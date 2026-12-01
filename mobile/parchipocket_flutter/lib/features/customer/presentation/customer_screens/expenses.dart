@@ -225,8 +225,8 @@ class _HouseholdExpensesScreenState extends State<HouseholdExpensesScreen> {
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final activeEntries = allEntries.where((e) => !e.isVoided).toList();
     final visibleEntries = _showVoided ? allEntries : activeEntries;
-    final total =
-        activeEntries.fold<double>(0, (sum, entry) => sum + entry.amount);
+    final monthlyEntries = widget.state.monthlyHouseholdExpenses;
+    final monthlyTotal = widget.state.spentThisMonth;
     final voidedCount = allEntries.where((e) => e.isVoided).length;
 
     return PpScaffold(
@@ -241,10 +241,10 @@ class _HouseholdExpensesScreenState extends State<HouseholdExpensesScreen> {
             physics: const AlwaysScrollableScrollPhysics(),
             children: <Widget>[
               PpMetricCard(
-                label: 'Recorded household spending',
-                value: money(total),
+                label: 'Spent this month',
+                value: money(monthlyTotal),
                 subtitle:
-                    '${activeEntries.length} purchase entries${_showVoided && voidedCount > 0 ? ' · $voidedCount voided' : ''}',
+                    '${monthlyEntries.length} purchase entries this month${_showVoided && voidedCount > 0 ? ' · $voidedCount voided in view' : ''}',
               ),
               const SizedBox(height: 14),
               PpPrimaryButton('Add a purchase',

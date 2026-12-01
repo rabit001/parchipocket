@@ -1385,47 +1385,44 @@ class FirestoreService {
           }
           query = query.limit(limit);
           QuerySnapshot<Map<String, dynamic>> snapshot;
-          try {
-            snapshot = await query.get();
-            lastOperationWasOffline = false;
-          } catch (e) {
-            if (_isNetworkOrOfflineError(e)) {
-              lastOperationWasOffline = true;
-              try {
-                snapshot =
-                    await query.get(const GetOptions(source: Source.cache));
-              } catch (_) {
-                return const HouseholdExpensePage(
-                  items: [],
-                  lastDocument: null,
-                  hasMore: false,
-                );
+          if (isOfflineMode) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              return const HouseholdExpensePage(
+                items: [],
+                lastDocument: null,
+                hasMore: false,
+              );
+            }
+          } else {
+            try {
+              snapshot = await query.get();
+              lastOperationWasOffline = false;
+            } catch (e) {
+              if (_isNetworkOrOfflineError(e)) {
+                lastOperationWasOffline = true;
+                try {
+                  snapshot =
+                      await query.get(const GetOptions(source: Source.cache));
+                } catch (_) {
+                  return const HouseholdExpensePage(
+                    items: [],
+                    lastDocument: null,
+                    hasMore: false,
+                  );
+                }
+              } else {
+                rethrow;
               }
-            } else {
-              rethrow;
             }
           }
           final writeUid = _docUid(doc);
-          final items = snapshot.docs.map((docSnap) {
-            if (_snapHasPendingWrites(docSnap)) {
-              _pendingHouseholdWrites.add(docSnap.id);
-              lastOperationWasOffline = true;
-              _listenToPendingDocument(
-                docSnap.reference,
-                docSnap.id,
-                writeUid,
-                (id, uid) {
-                  _pendingHouseholdWrites.remove(id);
-                  onHouseholdExpenseSynced?.call(id, uid);
-                },
-                (id, uid, err) {
-                  _pendingHouseholdWrites.remove(id);
-                  onHouseholdExpenseRejected?.call(id, uid, err);
-                },
-              );
-            }
-            return HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
-          }).toList();
+          final items = snapshot.docs
+              .map((docSnap) => _trackAndMapHouseholdExpense(docSnap, writeUid))
+              .toList();
 
           final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
           final hasMore = snapshot.docs.length == limit;
@@ -1488,26 +1485,9 @@ class FirestoreService {
       }
     }
     final writeUid = _docUid(doc);
-    return snapshot.docs.map((docSnap) {
-      if (_snapHasPendingWrites(docSnap)) {
-        _pendingHouseholdWrites.add(docSnap.id);
-        lastOperationWasOffline = true;
-        _listenToPendingDocument(
-          docSnap.reference,
-          docSnap.id,
-          writeUid,
-          (id, uid) {
-            _pendingHouseholdWrites.remove(id);
-            onHouseholdExpenseSynced?.call(id, uid);
-          },
-          (id, uid, err) {
-            _pendingHouseholdWrites.remove(id);
-            onHouseholdExpenseRejected?.call(id, uid, err);
-          },
-        );
-      }
-      return HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
-    }).toList();
+    return snapshot.docs
+        .map((docSnap) => _trackAndMapHouseholdExpense(docSnap, writeUid))
+        .toList();
   }
 
   /// Fetches all documents matching [baseQuery] across pages using cursor-based
@@ -1537,19 +1517,29 @@ class FirestoreService {
         query = query.startAfterDocument(lastDoc);
       }
       QuerySnapshot<Map<String, dynamic>> snapshot;
-      try {
-        snapshot = await query.get();
-      } catch (e) {
-        if (_isNetworkOrOfflineError(e)) {
-          lastOperationWasOffline = true;
-          try {
-            snapshot =
-                await query.get(const GetOptions(source: Source.cache));
-          } catch (_) {
-            break;
+      if (isOfflineMode) {
+        lastOperationWasOffline = true;
+        try {
+          snapshot = await query.get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          break;
+        }
+      } else {
+        try {
+          snapshot = await query.get();
+          lastOperationWasOffline = false;
+        } catch (e) {
+          if (_isNetworkOrOfflineError(e)) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              break;
+            }
+          } else {
+            rethrow;
           }
-        } else {
-          rethrow;
         }
       }
       if (snapshot.docs.isEmpty) {
@@ -1565,6 +1555,30 @@ class FirestoreService {
     return docs;
   }
 
+  HouseholdExpense _trackAndMapHouseholdExpense(
+    QueryDocumentSnapshot<Map<String, dynamic>> docSnap,
+    String writeUid,
+  ) {
+    if (_snapHasPendingWrites(docSnap)) {
+      _pendingHouseholdWrites.add(docSnap.id);
+      lastOperationWasOffline = true;
+      _listenToPendingDocument(
+        docSnap.reference,
+        docSnap.id,
+        writeUid,
+        (id, uid) {
+          _pendingHouseholdWrites.remove(id);
+          onHouseholdExpenseSynced?.call(id, uid);
+        },
+        (id, uid, err) {
+          _pendingHouseholdWrites.remove(id);
+          onHouseholdExpenseRejected?.call(id, uid, err);
+        },
+      );
+    }
+    return HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
+  }
+
   /// Loads non-voided household expenses whose effective date falls within
   /// [startDate] (inclusive) and [endDate] (exclusive).
   ///
@@ -1578,6 +1592,40 @@ class FirestoreService {
     DateTime endDate, {
     int batchSize = 500,
     int? limit,
+  }) =>
+      _loadHouseholdExpensesRangeInternal(
+        startDate,
+        endDate,
+        batchSize: batchSize,
+        limit: limit,
+        includeCreatedAtQuery: true,
+      );
+
+  /// Loads non-voided household expenses whose explicit `expenseDate` falls
+  /// within [startDate] (inclusive) and [endDate] (exclusive).
+  ///
+  /// Used when `createdAt` entries for the range are already covered by an
+  /// initial `createdAt DESC` page, avoiding duplicate `createdAt` reads.
+  Future<List<HouseholdExpense>> loadHouseholdExpensesByExpenseDateRange(
+    DateTime startDate,
+    DateTime endDate, {
+    int batchSize = 500,
+    int? limit,
+  }) =>
+      _loadHouseholdExpensesRangeInternal(
+        startDate,
+        endDate,
+        batchSize: batchSize,
+        limit: limit,
+        includeCreatedAtQuery: false,
+      );
+
+  Future<List<HouseholdExpense>> _loadHouseholdExpensesRangeInternal(
+    DateTime startDate,
+    DateTime endDate, {
+    int batchSize = 500,
+    int? limit,
+    required bool includeCreatedAtQuery,
   }) {
     return TelemetryService.instance.measureTrace(
       traceName: 'monthly_expense_aggregation',
@@ -1613,35 +1661,43 @@ class FirestoreService {
               .where('expenseDate', isLessThan: endTimestamp)
               .orderBy('expenseDate');
 
-          final createdAtQuery = collection
-              .where('createdAt', isGreaterThanOrEqualTo: startTimestamp)
-              .where('createdAt', isLessThan: endTimestamp)
-              .orderBy('createdAt');
-
-          final results = await Future.wait([
+          final futures = <Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
             _fetchAllRangeDocuments(
               expenseDateQuery,
               effectiveBatchSize,
               maxTotalDocuments: limit,
             ),
-            _fetchAllRangeDocuments(
-              createdAtQuery,
-              effectiveBatchSize,
-              maxTotalDocuments: limit,
-            ),
-          ]);
+          ];
 
+          if (includeCreatedAtQuery) {
+            final createdAtQuery = collection
+                .where('createdAt', isGreaterThanOrEqualTo: startTimestamp)
+                .where('createdAt', isLessThan: endTimestamp)
+                .orderBy('createdAt');
+            futures.add(
+              _fetchAllRangeDocuments(
+                createdAtQuery,
+                effectiveBatchSize,
+                maxTotalDocuments: limit,
+              ),
+            );
+          }
+
+          final results = await Future.wait(futures);
+          final writeUid = _docUid(doc);
           final merged = <String, HouseholdExpense>{};
 
           for (final docSnap in results[0]) {
             merged[docSnap.id] =
-                HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
+                _trackAndMapHouseholdExpense(docSnap, writeUid);
           }
-          for (final docSnap in results[1]) {
-            merged.putIfAbsent(
-              docSnap.id,
-              () => HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id),
-            );
+          if (results.length > 1) {
+            for (final docSnap in results[1]) {
+              merged.putIfAbsent(
+                docSnap.id,
+                () => _trackAndMapHouseholdExpense(docSnap, writeUid),
+              );
+            }
           }
 
           final filtered = merged.values.where((expense) {

@@ -358,7 +358,8 @@ class AppState extends ChangeNotifier {
         expenses
           ..clear()
           ..addAll(cloudExpenses);
-        _isOffline = firestoreService.lastOperationWasOffline;
+        _isOffline = firestoreService.lastOperationWasOffline ||
+            firestoreService.hasPendingWrites;
       }
     } catch (e) {
       if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
@@ -599,43 +600,14 @@ class AppState extends ChangeNotifier {
           final cloudExpenses = await firestoreService.loadExpenses();
           if (!isCurrentLoad()) return;
           final now = DateTime.now();
-          final startOfMonth = DateTime(now.year, now.month, 1);
-          final initialExpensePage = await firestoreService
-              .loadHouseholdExpensesPage(limit: 50);
-          if (!isCurrentLoad()) return;
-
-          final cloudHouseholdExpenses = <HouseholdExpense>[
-            ...initialExpensePage.items,
-          ];
-          var lastDoc = initialExpensePage.lastDocument;
-          var hasMore = initialExpensePage.hasMore;
-
-          while (hasMore &&
-              lastDoc != null &&
-              cloudHouseholdExpenses.isNotEmpty) {
-            final oldestLoaded = cloudHouseholdExpenses.last.createdAt;
-            if (oldestLoaded.isBefore(startOfMonth)) {
-              break;
-            }
-            final nextPage = await firestoreService.loadHouseholdExpensesPage(
-              startAfter: lastDoc,
-              limit: 50,
-            );
-            if (!isCurrentLoad()) return;
-            if (nextPage.items.isEmpty) {
-              hasMore = false;
-              break;
-            }
-            cloudHouseholdExpenses.addAll(nextPage.items);
-            lastDoc = nextPage.lastDocument;
-            hasMore = nextPage.hasMore;
-          }
+          final householdBundle = await _loadHouseholdPageAndCurrentMonth(
+            now: now,
+            isStillValid: isCurrentLoad,
+          );
+          if (!isCurrentLoad() || householdBundle == null) return;
           final cloudSavedShops = await firestoreService.loadSavedShops();
           if (!isCurrentLoad()) return;
           final cloudClaims = await firestoreService.loadClaimedReceipts();
-          if (!isCurrentLoad()) return;
-          final cloudMonthlyExpenses = await firestoreService
-              .loadHouseholdExpensesForMonth(now.year, now.month);
           if (!isCurrentLoad()) return;
 
           bills
@@ -649,14 +621,16 @@ class AppState extends ChangeNotifier {
             ..addAll(cloudExpenses);
           householdExpenses
             ..clear()
-            ..addAll(cloudHouseholdExpenses);
-          _lastHouseholdExpenseDoc = lastDoc;
-          hasMoreHouseholdExpenses = hasMore;
+            ..addAll(householdBundle.page.items);
+          _lastHouseholdExpenseDoc = householdBundle.page.lastDocument;
+          hasMoreHouseholdExpenses = householdBundle.page.hasMore;
           _monthlyHouseholdExpenses
             ..clear()
-            ..addAll(cloudMonthlyExpenses);
+            ..addAll(householdBundle.monthlyItems);
           _loadedMonthlyExpensesYear = now.year;
           _loadedMonthlyExpensesMonth = now.month;
+          _isOffline = firestoreService.lastOperationWasOffline ||
+              firestoreService.hasPendingWrites;
           savedShops
             ..clear()
             ..addAll(cloudSavedShops);
@@ -2454,6 +2428,63 @@ class AppState extends ChangeNotifier {
   bool _isRefreshingHouseholdExpenses = false;
   bool get isRefreshingHouseholdExpenses => _isRefreshingHouseholdExpenses;
 
+  Future<({HouseholdExpensePage page, List<HouseholdExpense> monthlyItems})?>
+      _loadHouseholdPageAndCurrentMonth({
+    required DateTime now,
+    required bool Function() isStillValid,
+  }) async {
+    final pageResult = await firestoreService.loadHouseholdExpensesPage(
+      limit: 50,
+    );
+    if (!isStillValid()) return null;
+
+    final startOfMonth = DateTime(now.year, now.month, 1);
+    final endOfMonth = DateTime(now.year, now.month + 1, 1);
+    bool isInCurrentMonth(HouseholdExpense e) {
+      if (e.isVoided) return false;
+      final effective = e.effectiveDate;
+      return !effective.isBefore(startOfMonth) &&
+          effective.isBefore(endOfMonth);
+    }
+
+    // Case A: Fewer than 50 total documents -> entire collection is already in
+    // pageResult.items; derive monthly aggregate in memory without extra queries.
+    if (!pageResult.hasMore) {
+      final monthly = pageResult.items.where(isInCurrentMonth).toList()
+        ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+      return (page: pageResult, monthlyItems: monthly);
+    }
+
+    // Case B: 50+ total documents and page 1 already reaches before startOfMonth ->
+    // all createdAt >= startOfMonth entries are in pageResult.items; skip createdAt query.
+    if (pageResult.items.isNotEmpty &&
+        pageResult.items.last.createdAt.isBefore(startOfMonth)) {
+      final expenseDateMatches = await firestoreService
+          .loadHouseholdExpensesByExpenseDateRange(startOfMonth, endOfMonth);
+      if (!isStillValid()) return null;
+
+      final merged = <String, HouseholdExpense>{};
+      for (final e in pageResult.items) {
+        merged[e.id] = e;
+      }
+      for (final e in expenseDateMatches) {
+        merged[e.id] = e;
+      }
+      final monthly = merged.values.where(isInCurrentMonth).toList()
+        ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+      return (page: pageResult, monthlyItems: monthly);
+    }
+
+    // Case C: 50+ documents created in the current month -> fetch complete month
+    // via both date queries while keeping Daily Log at 50 items.
+    final monthlyResult = await firestoreService.loadHouseholdExpensesForMonth(
+      now.year,
+      now.month,
+    );
+    if (!isStillValid()) return null;
+    return (page: pageResult, monthlyItems: monthlyResult);
+  }
+
   /// Refreshes the current month's household expenses from Firestore.
   ///
   /// In demo mode or when unauthenticated, this is a no-op.
@@ -2463,6 +2494,7 @@ class AppState extends ChangeNotifier {
     }
     final uid = auth?.currentUser?.uid;
     final authGeneration = _authEventGeneration;
+    _isRefreshingHouseholdExpenses = true;
     try {
       final now = DateTime.now();
       final items = await firestoreService.loadHouseholdExpensesForMonth(
@@ -2481,7 +2513,8 @@ class AppState extends ChangeNotifier {
       _loadedMonthlyExpensesYear = now.year;
       _loadedMonthlyExpensesMonth = now.month;
       cloudError = null;
-      _isOffline = firestoreService.lastOperationWasOffline;
+      _isOffline = firestoreService.lastOperationWasOffline ||
+          firestoreService.hasPendingWrites;
       notifyListeners();
     } catch (e) {
       if (_disposed ||
@@ -2495,6 +2528,8 @@ class AppState extends ChangeNotifier {
       }
       cloudError = 'Could not refresh insights: $e';
       notifyListeners();
+    } finally {
+      _isRefreshingHouseholdExpenses = false;
     }
   }
 
@@ -2512,29 +2547,30 @@ class AppState extends ChangeNotifier {
     _isRefreshingHouseholdExpenses = true;
     try {
       final now = DateTime.now();
-      final pageResult = await firestoreService.loadHouseholdExpensesPage(
-        limit: 50,
+      final bundle = await _loadHouseholdPageAndCurrentMonth(
+        now: now,
+        isStillValid: () =>
+            !_disposed &&
+            !isSigningOut &&
+            uid != null &&
+            _isCurrentAuthenticatedSession(uid, authGeneration),
       );
-      final monthlyResult = await firestoreService
-          .loadHouseholdExpensesForMonth(now.year, now.month);
-      if (_disposed ||
-          isSigningOut ||
-          uid == null ||
-          !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+      if (bundle == null) {
         return;
       }
       householdExpenses
         ..clear()
-        ..addAll(pageResult.items);
-      _lastHouseholdExpenseDoc = pageResult.lastDocument;
-      hasMoreHouseholdExpenses = pageResult.hasMore;
+        ..addAll(bundle.page.items);
+      _lastHouseholdExpenseDoc = bundle.page.lastDocument;
+      hasMoreHouseholdExpenses = bundle.page.hasMore;
       _monthlyHouseholdExpenses
         ..clear()
-        ..addAll(monthlyResult);
+        ..addAll(bundle.monthlyItems);
       _loadedMonthlyExpensesYear = now.year;
       _loadedMonthlyExpensesMonth = now.month;
       cloudError = null;
-      _isOffline = firestoreService.lastOperationWasOffline;
+      _isOffline = firestoreService.lastOperationWasOffline ||
+          firestoreService.hasPendingWrites;
       notifyListeners();
     } catch (e) {
       if (_disposed ||
