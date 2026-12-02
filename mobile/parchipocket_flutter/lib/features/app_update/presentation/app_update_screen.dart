@@ -28,7 +28,15 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(widget.manager.checkForUpdates());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final status = widget.manager.status;
+      if (status == AppUpdateStatus.idle ||
+          status == AppUpdateStatus.error ||
+          status == AppUpdateStatus.upToDate) {
+        unawaited(widget.manager.checkForUpdates());
+      }
+    });
   }
 
   @override
@@ -50,117 +58,124 @@ class _AppUpdateScreenState extends State<AppUpdateScreen>
     builder: (context, _) {
       final manager = widget.manager;
       final release = manager.availableRelease;
-      return PpScaffold(
-        state: widget.state,
-        title: 'App updates',
-        backTo: 'settings',
-        body: ListView(
-          children: <Widget>[
-            if (manager.status == AppUpdateStatus.checking)
-              const LinearProgressIndicator(),
-            const SizedBox(height: 12),
-            Text(
-              'Current version: ${manager.installedVersion?.name ?? 'Checking…'}',
-              style: const TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 14),
-            _statusContent(manager, release),
-            if (manager.errorMessage case final message?) ...<Widget>[
+      return PopScope(
+        canPop: !manager.isMandatoryUpdate,
+        child: PpScaffold(
+          state: widget.state,
+          title: 'App updates',
+          showBack: !manager.isMandatoryUpdate,
+          backTo: manager.isMandatoryUpdate ? null : 'settings',
+          body: ListView(
+            children: <Widget>[
+              if (manager.status == AppUpdateStatus.checking)
+                const LinearProgressIndicator(),
               const SizedBox(height: 12),
               Text(
-                message,
-                key: const ValueKey<String>('update-error-message'),
-                style: const TextStyle(color: PpColors.error, fontSize: 12),
+                'Current version: ${manager.installedVersion?.name ?? 'Checking…'}',
+                style: const TextStyle(fontSize: 13),
               ),
-            ],
-            if (manager.status == AppUpdateStatus.available) ...<Widget>[
               const SizedBox(height: 14),
-              PpPrimaryButton(
-                'Download & Install',
-                onPressed:
-                    manager.isDownloading ? null : manager.downloadAndInstall,
-              ),
-            ],
-            if (manager.status == AppUpdateStatus.downloading) ...<Widget>[
-              const SizedBox(height: 14),
-              LinearProgressIndicator(
-                value: manager.downloadProgress?.fraction,
-                key: const ValueKey<String>('update-download-progress'),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                manager.downloadProgress == null
-                    ? 'Downloading update…'
-                    : 'Downloaded ${_formatBytes(manager.downloadProgress!.receivedBytes)}'
-                        '${manager.downloadProgress!.totalBytes == null ? '' : ' of ${_formatBytes(manager.downloadProgress!.totalBytes!)}'}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-            if (manager.status ==
-                AppUpdateStatus.permissionRequired) ...<Widget>[
-              const SizedBox(height: 10),
-              const Text(
-                'Android needs your permission to install apps downloaded outside Google Play. Allow ParchiPocket as an installation source, then return here. Android will still ask you to confirm the installation.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              PpPrimaryButton(
-                'Open installation settings',
-                onPressed: manager.openInstallPermissionSettings,
-              ),
-            ],
-            if (manager.status ==
-                AppUpdateStatus.waitingForInstaller) ...<Widget>[
-              const SizedBox(height: 12),
-              const Text(
-                'Confirm the update in Android’s installer. ParchiPocket will verify the installed version when you return.',
-                style: TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton(
-                onPressed: manager.onAppResumed,
-                child: const Text('Check installation status'),
-              ),
-            ],
-            if (manager.status ==
-                AppUpdateStatus.installationIncomplete) ...<Widget>[
-              const SizedBox(height: 12),
-              PpPrimaryButton(
-                'Try installation again',
-                onPressed: manager.installVerifiedUpdate,
-              ),
-            ],
-            if (manager.status == AppUpdateStatus.installed) ...<Widget>[
-              const SizedBox(height: 12),
-              const Text(
-                'The updated version is installed.',
-                key: ValueKey<String>('update-installed-confirmation'),
-                style: TextStyle(
-                  color: PpColors.forest,
-                  fontWeight: FontWeight.w700,
+              _statusContent(manager, release),
+              if (manager.errorMessage case final message?) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  key: const ValueKey<String>('update-error-message'),
+                  style: TextStyle(
+                    color: PpThemeColors.of(context).error,
+                    fontSize: 12,
+                  ),
                 ),
-              ),
+              ],
+              if (manager.status == AppUpdateStatus.available) ...<Widget>[
+                const SizedBox(height: 14),
+                PpPrimaryButton(
+                  'Download & Install',
+                  onPressed:
+                      manager.isDownloading ? null : manager.downloadAndInstall,
+                ),
+              ],
+              if (manager.status == AppUpdateStatus.downloading) ...<Widget>[
+                const SizedBox(height: 14),
+                LinearProgressIndicator(
+                  value: manager.downloadProgress?.fraction,
+                  key: const ValueKey<String>('update-download-progress'),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  manager.downloadProgress == null
+                      ? 'Downloading update…'
+                      : 'Downloaded ${_formatBytes(manager.downloadProgress!.receivedBytes)}'
+                          '${manager.downloadProgress!.totalBytes == null ? '' : ' of ${_formatBytes(manager.downloadProgress!.totalBytes!)}'}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ],
+              if (manager.status ==
+                  AppUpdateStatus.permissionRequired) ...<Widget>[
+                const SizedBox(height: 10),
+                const Text(
+                  'Android needs your permission to install apps downloaded outside Google Play. Allow ParchiPocket as an installation source, then return here. Android will still ask you to confirm the installation.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                PpPrimaryButton(
+                  'Open installation settings',
+                  onPressed: manager.openInstallPermissionSettings,
+                ),
+              ],
+              if (manager.status ==
+                  AppUpdateStatus.waitingForInstaller) ...<Widget>[
+                const SizedBox(height: 12),
+                const Text(
+                  'Confirm the update in Android’s installer. ParchiPocket will verify the installed version when you return.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: manager.onAppResumed,
+                  child: const Text('Check installation status'),
+                ),
+              ],
+              if (manager.status ==
+                  AppUpdateStatus.installationIncomplete) ...<Widget>[
+                const SizedBox(height: 12),
+                PpPrimaryButton(
+                  'Try installation again',
+                  onPressed: manager.installVerifiedUpdate,
+                ),
+              ],
+              if (manager.status == AppUpdateStatus.installed) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(
+                  'The updated version is installed.',
+                  key: const ValueKey<String>('update-installed-confirmation'),
+                  style: TextStyle(
+                    color: PpThemeColors.of(context).accentText,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+              if (manager.status == AppUpdateStatus.upToDate ||
+                  manager.status == AppUpdateStatus.error ||
+                  manager.status == AppUpdateStatus.unsupported) ...<Widget>[
+                const SizedBox(height: 12),
+                PpPrimaryButton(
+                  manager.canInstall ? 'Try installation again' : 'Retry check',
+                  onPressed:
+                      manager.canInstall
+                          ? manager.installVerifiedUpdate
+                          : manager.checkForUpdates,
+                ),
+              ],
+              if (manager.status == AppUpdateStatus.idle) ...<Widget>[
+                const SizedBox(height: 12),
+                PpPrimaryButton(
+                  'Check for updates',
+                  onPressed: manager.checkForUpdates,
+                ),
+              ],
             ],
-            if (manager.status == AppUpdateStatus.upToDate ||
-                manager.status == AppUpdateStatus.error ||
-                manager.status == AppUpdateStatus.unsupported) ...<Widget>[
-              const SizedBox(height: 12),
-              PpPrimaryButton(
-                manager.canInstall ? 'Try installation again' : 'Retry check',
-                onPressed:
-                    manager.canInstall
-                        ? manager.installVerifiedUpdate
-                        : manager.checkForUpdates,
-              ),
-            ],
-            if (manager.status == AppUpdateStatus.idle) ...<Widget>[
-              const SizedBox(height: 12),
-              PpPrimaryButton(
-                'Check for updates',
-                onPressed: manager.checkForUpdates,
-              ),
-            ],
-          ],
+          ),
         ),
       );
     },
@@ -221,12 +236,14 @@ class AppUpdatePromptHost extends StatefulWidget {
     required this.navigationReady,
     required this.onOpenUpdates,
     required this.child,
+    this.isOnUpdateScreen = false,
   });
 
   final AppUpdateManager manager;
   final bool navigationReady;
   final VoidCallback onOpenUpdates;
   final Widget child;
+  final bool isOnUpdateScreen;
 
   @override
   State<AppUpdatePromptHost> createState() => _AppUpdatePromptHostState();
@@ -235,7 +252,8 @@ class AppUpdatePromptHost extends StatefulWidget {
 class _AppUpdatePromptHostState extends State<AppUpdatePromptHost> {
   bool _automaticCheckCompleted = false;
   bool _dialogOpen = false;
-  bool _promptShown = false;
+  bool _optionalPromptShown = false;
+  bool _mandatoryPromptShown = false;
 
   @override
   void initState() {
@@ -271,62 +289,111 @@ class _AppUpdatePromptHostState extends State<AppUpdatePromptHost> {
   void _onManagerChanged() => _maybePrompt();
 
   void _maybePrompt() {
+    final status = widget.manager.status;
+    final isMandatory = widget.manager.isMandatoryUpdate;
+    final canPrompt =
+        status == AppUpdateStatus.available ||
+        (isMandatory && status == AppUpdateStatus.error);
+    final alreadyShown =
+        isMandatory ? _mandatoryPromptShown : _optionalPromptShown;
     if (!_automaticCheckCompleted ||
         !widget.navigationReady ||
-        widget.manager.status != AppUpdateStatus.available ||
+        widget.isOnUpdateScreen ||
+        !canPrompt ||
         _dialogOpen ||
-        _promptShown ||
-        widget.manager.isPromptDismissedForSession ||
+        alreadyShown ||
+        (!isMandatory && widget.manager.isPromptDismissedForSession) ||
         !mounted) {
       return;
     }
-    setState(() {
-      _promptShown = true;
-      _dialogOpen = true;
-    });
+    if (isMandatory) {
+      _mandatoryPromptShown = true;
+    } else {
+      _optionalPromptShown = true;
+    }
+    _dialogOpen = true;
     WidgetsBinding.instance.addPostFrameCallback((_) => _showPrompt());
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<void> _showPrompt() async {
-    if (!mounted || !widget.navigationReady) {
+    if (!mounted || !widget.navigationReady || widget.isOnUpdateScreen) {
       _dialogOpen = false;
-      _promptShown = false;
+      _mandatoryPromptShown = false;
+      _optionalPromptShown = false;
       return;
     }
-    if (!await widget.manager.shouldShowAutomaticPrompt() || !mounted) {
+    final isMandatory = widget.manager.isMandatoryUpdate;
+    if (!isMandatory && !widget.manager.shouldShowAutomaticPrompt) {
       _dialogOpen = false;
       return;
     }
     final release = widget.manager.availableRelease;
     if (release == null) {
+      if (!isMandatory) {
+        _dialogOpen = false;
+        return;
+      }
+      final retry = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder:
+            (dialogContext) => PopScope(
+              canPop: false,
+              child: AlertDialog(
+                title: const Text('Update required'),
+                content: Text(
+                  widget.manager.errorMessage ??
+                      'A required update is needed, but update information is temporarily unavailable. Check your connection and retry.',
+                ),
+                actions: <Widget>[
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    child: const Text('Retry'),
+                  ),
+                ],
+              ),
+            ),
+      );
       _dialogOpen = false;
+      _mandatoryPromptShown = false;
+      if (mounted && retry == true) {
+        await widget.manager.checkForUpdates();
+      }
       return;
     }
     final startUpdate = await showDialog<bool>(
       context: context,
-      barrierDismissible: true,
+      barrierDismissible: !isMandatory,
       builder:
-          (dialogContext) => AlertDialog(
-            title: Text('ParchiPocket ${release.versionName} is available'),
-            content: SingleChildScrollView(child: Text(release.releaseNotes)),
-            actions: <Widget>[
-              TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(false),
-                child: const Text('Later'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
-                child: const Text('Download & Install'),
-              ),
-            ],
+          (dialogContext) => PopScope(
+            canPop: !isMandatory,
+            child: AlertDialog(
+              title: Text('ParchiPocket ${release.versionName} is available'),
+              content: SingleChildScrollView(child: Text(release.releaseNotes)),
+              actions: <Widget>[
+                if (!isMandatory)
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: const Text('Later'),
+                  ),
+                FilledButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(true),
+                  child: const Text('Download & Install'),
+                ),
+              ],
+            ),
           ),
     );
     _dialogOpen = false;
     if (!mounted) return;
     if (startUpdate == true) {
+      if (isMandatory) _mandatoryPromptShown = false;
       widget.onOpenUpdates();
-    } else {
+    } else if (!isMandatory) {
       await widget.manager.deferAutomaticPrompt();
+    } else {
+      _mandatoryPromptShown = false;
     }
   }
 

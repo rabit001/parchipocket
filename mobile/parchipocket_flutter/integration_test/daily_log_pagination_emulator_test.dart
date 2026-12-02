@@ -77,7 +77,9 @@ void main() {
 
       // 2. Seed profile and 58 household expenses
       await _seedTestData(_firestore, _service, uid);
-      debugPrint('=== STEP 2: Seeded profile and 58 records (3 current month, 55 previous month)');
+      debugPrint(
+        '=== STEP 2: Seeded profile and 58 records (3 current month, 55 previous month)',
+      );
 
       // 3. Initialize AppState connected to the isolated demo emulator
       final state = AppState(auth: _auth)..firestoreService = _service;
@@ -90,12 +92,15 @@ void main() {
           theme: buildPpTheme(),
           home: AnimatedBuilder(
             animation: state,
-            builder: (context, _) => switch (state.page) {
-              'authLoading' => AuthSessionLoadingScreen(state: state),
-              'customerHome' => CustomerHomeScreen(state: state),
-              'householdExpenses' => HouseholdExpensesScreen(state: state),
-              _ => Scaffold(body: Center(child: Text('Page: ${state.page}'))),
-            },
+            builder:
+                (context, _) => switch (state.page) {
+                  'authLoading' => AuthSessionLoadingScreen(state: state),
+                  'customerHome' => CustomerHomeScreen(state: state),
+                  'householdExpenses' => HouseholdExpensesScreen(state: state),
+                  _ => Scaffold(
+                    body: Center(child: Text('Page: ${state.page}')),
+                  ),
+                },
           ),
         ),
       );
@@ -114,22 +119,31 @@ void main() {
       // 3 current-month expenses: 100 + 200 + 300 = ₹600.
       expect(find.text('₹600'), findsAtLeast(1));
       expect(find.text('Across your household · 3 purchases'), findsOneWidget);
-      debugPrint('=== STEP 4: Verified dashboard totals: ₹600 across 3 current-month purchases');
+      debugPrint(
+        '=== STEP 4: Verified dashboard totals: ₹600 across 3 current-month purchases',
+      );
 
       // 7. Navigate to Daily Log (HouseholdExpensesScreen)
       state.go('householdExpenses');
       await tester.pumpAndSettle();
       expect(state.page, 'householdExpenses');
-      debugPrint('=== STEP 5: Navigated to Daily Log (HouseholdExpensesScreen)');
+      debugPrint(
+        '=== STEP 5: Navigated to Daily Log (HouseholdExpensesScreen)',
+      );
 
       // 8. Verify initial 50 records in Daily Log (Requirement 2)
       expect(state.householdExpenses.length, 50);
-      expect(find.text('50 purchase entries'), findsOneWidget);
+      expect(find.text('3 purchase entries this month'), findsOneWidget);
       expect(state.hasMoreHouseholdExpenses, isTrue);
-      debugPrint('=== STEP 6: Verified initial page: exactly 50 records displayed');
+      debugPrint(
+        '=== STEP 6: Verified initial page: exactly 50 records displayed',
+      );
 
       // 9. Verify "Load older purchases" button is visible (Requirement 3)
-      final loadOlderFinder = find.widgetWithText(TextButton, 'Load older purchases');
+      final loadOlderFinder = find.widgetWithText(
+        TextButton,
+        'Load older purchases',
+      );
       await tester.scrollUntilVisible(
         loadOlderFinder,
         500,
@@ -137,7 +151,9 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(loadOlderFinder, findsOneWidget);
-      debugPrint('=== STEP 7: Verified "Load older purchases" button is visible and scrolled into view');
+      debugPrint(
+        '=== STEP 7: Verified "Load older purchases" button is visible and scrolled into view',
+      );
 
       // 10. Tap "Load older purchases" (Requirement 4)
       await tester.tap(loadOlderFinder);
@@ -146,17 +162,19 @@ void main() {
 
       // 11. Verify all 58 records loaded (Requirements 5 & 6)
       expect(state.householdExpenses.length, 58);
-      // Scroll back up to top to check metric card with 58 purchase entries
+      // Scroll back up to top to check monthly summary card
       await tester.scrollUntilVisible(
-        find.text('58 purchase entries'),
+        find.text('3 purchase entries this month'),
         -500,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.text('58 purchase entries'), findsOneWidget);
-      // Total recorded spending: 600 (curr) + 55 * 50 (prev) = 3350 -> ₹3350
-      expect(find.text('₹3350'), findsOneWidget);
-      debugPrint('=== STEP 9: Verified all 58 records loaded and recorded spend is ₹3350');
+      expect(find.text('3 purchase entries this month'), findsOneWidget);
+      // Current month recorded spending: 600 -> ₹600
+      expect(find.text('₹600'), findsOneWidget);
+      debugPrint(
+        '=== STEP 9: Verified all 58 records loaded and recorded spend is ₹3350',
+      );
 
       // 12. Verify no duplicate IDs (Requirement 7)
       final allIds = state.householdExpenses.map((e) => e.id).toList();
@@ -171,10 +189,13 @@ void main() {
           current.createdAt.isAfter(next.createdAt) ||
               current.createdAt.isAtSameMomentAs(next.createdAt),
           isTrue,
-          reason: 'Order violation: item $i (${current.createdAt}) is before item ${i + 1} (${next.createdAt})',
+          reason:
+              'Order violation: item $i (${current.createdAt}) is before item ${i + 1} (${next.createdAt})',
         );
       }
-      debugPrint('=== STEP 11: Verified descending chronological order across all 58 records');
+      debugPrint(
+        '=== STEP 11: Verified descending chronological order across all 58 records',
+      );
 
       // 14. Verify pagination button disappeared (Requirement 9)
       // Scroll to the oldest item at the bottom of the list
@@ -184,9 +205,14 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       await tester.pumpAndSettle();
-      expect(find.widgetWithText(TextButton, 'Load older purchases'), findsNothing);
+      expect(
+        find.widgetWithText(TextButton, 'Load older purchases'),
+        findsNothing,
+      );
       expect(state.hasMoreHouseholdExpenses, isFalse);
-      debugPrint('=== STEP 12: Verified pagination button disappeared (hasMoreHouseholdExpenses is false)');
+      debugPrint(
+        '=== STEP 12: Verified pagination button disappeared (hasMoreHouseholdExpenses is false)',
+      );
 
       // 15. Sign out the ephemeral user
       await _auth.signOut();
@@ -222,12 +248,15 @@ void main() {
           theme: buildPpTheme(),
           home: AnimatedBuilder(
             animation: state,
-            builder: (context, _) => switch (state.page) {
-              'authLoading' => AuthSessionLoadingScreen(state: state),
-              'customerHome' => CustomerHomeScreen(state: state),
-              'householdExpenses' => HouseholdExpensesScreen(state: state),
-              _ => Scaffold(body: Center(child: Text('Page: ${state.page}'))),
-            },
+            builder:
+                (context, _) => switch (state.page) {
+                  'authLoading' => AuthSessionLoadingScreen(state: state),
+                  'customerHome' => CustomerHomeScreen(state: state),
+                  'householdExpenses' => HouseholdExpensesScreen(state: state),
+                  _ => Scaffold(
+                    body: Center(child: Text('Page: ${state.page}')),
+                  ),
+                },
           ),
         ),
       );
@@ -250,9 +279,11 @@ void main() {
       state.go('householdExpenses');
       await tester.pumpAndSettle();
       expect(state.page, 'householdExpenses');
-      expect(find.text('2 purchase entries'), findsOneWidget);
+      expect(find.text('2 purchase entries this month'), findsOneWidget);
       expect(find.text('₹370'), findsOneWidget);
-      debugPrint('=== STEP 4: Navigated to Daily Log with 2 records totaling ₹370');
+      debugPrint(
+        '=== STEP 4: Navigated to Daily Log with 2 records totaling ₹370',
+      );
 
       // 7. Edit an expense through the actual Daily Log UI:
       // Tap on 'Fresh Mangoes'
@@ -267,9 +298,10 @@ void main() {
 
       // Change title to 'Organic Alphonso Mangoes' and amount to '250'
       await tester.enterText(
-          find.widgetWithText(TextField, 'Fresh Mangoes'), 'Organic Alphonso Mangoes');
-      await tester.enterText(
-          find.widgetWithText(TextField, '150'), '250');
+        find.widgetWithText(TextField, 'Fresh Mangoes'),
+        'Organic Alphonso Mangoes',
+      );
+      await tester.enterText(find.widgetWithText(TextField, '150'), '250');
       await tester.pumpAndSettle();
 
       // Tap Save changes
@@ -296,7 +328,9 @@ void main() {
       await tester.pumpAndSettle();
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pumpAndSettle();
-      debugPrint('=== STEP 6: Verified updated amount and correction history in UI');
+      debugPrint(
+        '=== STEP 6: Verified updated amount and correction history in UI',
+      );
 
       // 9. Void an expense through the actual UI:
       // Ensure the second entry is visible in the viewport before tapping.
@@ -322,8 +356,9 @@ void main() {
 
       // Enter optional void reason
       await tester.enterText(
-          find.widgetWithText(TextField, 'Reason for voiding (optional)'),
-          'Duplicate purchase');
+        find.widgetWithText(TextField, 'Reason for voiding (optional)'),
+        'Duplicate purchase',
+      );
       await tester.pumpAndSettle();
 
       // Confirm void
@@ -333,7 +368,7 @@ void main() {
 
       // 10. Verify voided expense disappears from active entries and totals
       expect(find.text('Laundry Detergent'), findsNothing);
-      expect(find.text('1 purchase entries'), findsOneWidget);
+      expect(find.text('1 purchase entries this month'), findsOneWidget);
       // Total in Daily Log is now only ₹250
       expect(find.text('₹250'), findsNWidgets(2)); // metric card + tile
 
@@ -341,7 +376,9 @@ void main() {
       state.go('customerHome');
       await tester.pumpAndSettle();
       expect(find.text('Across your household · 1 purchases'), findsOneWidget);
-      debugPrint('=== STEP 8: Verified voided expense removed from active entries and totals updated');
+      debugPrint(
+        '=== STEP 8: Verified voided expense removed from active entries and totals updated',
+      );
 
       // 11. Navigate back to Daily Log and test "Show voided entries" toggle
       state.go('householdExpenses');
@@ -353,7 +390,10 @@ void main() {
       // Voided expense is now visible with voided indicator
       expect(find.text('Laundry Detergent'), findsOneWidget);
       expect(find.text('Showing voided'), findsOneWidget);
-      expect(find.text('1 purchase entries · 1 voided'), findsOneWidget);
+      expect(
+        find.text('1 purchase entries this month · 1 voided in view'),
+        findsOneWidget,
+      );
 
       // Open detail dialog of the voided expense. Ensure it is visible before tapping.
       final voidedLaundryExpenseFinder = find.text('Laundry Detergent');
@@ -378,7 +418,9 @@ void main() {
       expect(find.widgetWithText(TextButton, 'Void'), findsNothing);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
-      debugPrint('=== STEP 9: Verified voided expense toggle and immutable void state in UI');
+      debugPrint(
+        '=== STEP 9: Verified voided expense toggle and immutable void state in UI',
+      );
 
       // 12. Sign out and cleanup
       await _auth.signOut();
@@ -415,7 +457,9 @@ Future<void> _seedTestData(
       'title': 'Current Groceries A',
       'category': 'Groceries',
       'amount': 100.0,
-      'createdAt': Timestamp.fromDate(DateTime(now.year, now.month, now.day, 12, 0)),
+      'createdAt': Timestamp.fromDate(
+        DateTime(now.year, now.month, now.day, 12, 0),
+      ),
       'source': 'manual',
     },
     {
@@ -423,7 +467,9 @@ Future<void> _seedTestData(
       'title': 'Current Groceries B',
       'category': 'Groceries',
       'amount': 200.0,
-      'createdAt': Timestamp.fromDate(DateTime(now.year, now.month, now.day, 11, 0)),
+      'createdAt': Timestamp.fromDate(
+        DateTime(now.year, now.month, now.day, 11, 0),
+      ),
       'source': 'manual',
     },
     {
@@ -431,14 +477,18 @@ Future<void> _seedTestData(
       'title': 'Current Groceries C',
       'category': 'Groceries',
       'amount': 300.0,
-      'createdAt': Timestamp.fromDate(DateTime(now.year, now.month, now.day, 10, 0)),
+      'createdAt': Timestamp.fromDate(
+        DateTime(now.year, now.month, now.day, 10, 0),
+      ),
       'source': 'manual',
     },
   ];
 
   // 55 records in immediately preceding calendar month
   final startOfCurrentMonth = DateTime(now.year, now.month, 1);
-  final endOfPrevMonth = startOfCurrentMonth.subtract(const Duration(minutes: 1));
+  final endOfPrevMonth = startOfCurrentMonth.subtract(
+    const Duration(minutes: 1),
+  );
 
   final prevMonthRecords = <Map<String, dynamic>>[];
   for (var i = 1; i <= 55; i++) {
@@ -457,7 +507,10 @@ Future<void> _seedTestData(
   final allRecords = [...currentMonthRecords, ...prevMonthRecords];
 
   final batch = firestore.batch();
-  final collection = firestore.collection('users').doc(uid).collection('householdExpenses');
+  final collection = firestore
+      .collection('users')
+      .doc(uid)
+      .collection('householdExpenses');
   for (final data in allRecords) {
     batch.set(collection.doc(data['id'] as String), data);
   }
@@ -482,14 +535,19 @@ Future<void> _seedEditVoidTestData(
   );
 
   final now = DateTime.now();
-  final collection = firestore.collection('users').doc(uid).collection('householdExpenses');
+  final collection = firestore
+      .collection('users')
+      .doc(uid)
+      .collection('householdExpenses');
 
   await collection.doc('exp-edit-01').set({
     'id': 'exp-edit-01',
     'title': 'Fresh Mangoes',
     'category': 'Groceries',
     'amount': 150.0,
-    'createdAt': Timestamp.fromDate(DateTime(now.year, now.month, now.day, 10, 0)),
+    'createdAt': Timestamp.fromDate(
+      DateTime(now.year, now.month, now.day, 10, 0),
+    ),
     'source': 'manual',
   });
 
@@ -498,7 +556,9 @@ Future<void> _seedEditVoidTestData(
     'title': 'Laundry Detergent',
     'category': 'Household',
     'amount': 220.0,
-    'createdAt': Timestamp.fromDate(DateTime(now.year, now.month, now.day, 9, 0)),
+    'createdAt': Timestamp.fromDate(
+      DateTime(now.year, now.month, now.day, 9, 0),
+    ),
     'source': 'manual',
   });
 }

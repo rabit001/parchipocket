@@ -13,6 +13,13 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
   String category = 'Stock';
   String? error;
   bool _isSubmitting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.state.ensureExpensesLoaded(loadAll: true));
+  }
+
   @override
   void dispose() {
     amount.dispose();

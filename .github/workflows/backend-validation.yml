@@ -123,7 +123,7 @@ jobs:
       - name: Run Firestore rules and account-deletion harnesses in isolated demo emulators
         env:
           FIRESTORE_EMULATOR_PROJECT_ID: demo-parchipocket-phase4
-        run: npx --yes firebase-tools@latest emulators:exec --only auth,firestore --project demo-parchipocket-phase4 "node test_rules.js && node test_deletion.js"
+        run: npx --yes firebase-tools@latest emulators:exec --only auth,firestore --project demo-parchipocket-phase4 "node test_rules.js && node test_deletion.js && npm test --prefix functions"
 
   firestore-integration:
     name: Dart Firestore/Auth integration on Android emulator

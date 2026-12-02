@@ -308,14 +308,12 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
 
-      final loadedCurrentMonth = state.householdExpenses
-          .where((e) => e.createdAt.year == now.year && e.createdAt.month == now.month)
-          .toList();
-      expect(loadedCurrentMonth.length, 75);
-
-      final totalCurrentMonth =
-          loadedCurrentMonth.fold<double>(0, (acc, e) => acc + e.amount);
-      expect(totalCurrentMonth, 7500.0);
+      // Daily Log stays bounded to initial 50-item page while monthly aggregate
+      // includes all 75 current-month records.
+      expect(state.householdExpenses.length, 50);
+      expect(state.hasMoreHouseholdExpenses, isTrue);
+      expect(state.monthlyHouseholdExpenses.length, 75);
+      expect(state.spentThisMonth, 7500.0);
 
       await auth.close();
       state.dispose();

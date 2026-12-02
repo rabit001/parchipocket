@@ -18,6 +18,8 @@ part 'models/household_expense.dart';
 
 enum SignInMethod { google, phone }
 
+enum DeletionAuthProvider { google, phone, unsupported }
+
 class AppState extends ChangeNotifier {
   AppState({
     FirebaseAuth? auth,
@@ -76,8 +78,112 @@ class AppState extends ChangeNotifier {
 
   FirestoreService? _firestoreService;
   FirestoreService get firestoreService =>
-      _firestoreService ??= FirestoreService(auth: auth);
-  set firestoreService(FirestoreService service) => _firestoreService = service;
+      _firestoreService ??= _setupFirestoreService(FirestoreService(auth: auth));
+  set firestoreService(FirestoreService service) =>
+      _firestoreService = _setupFirestoreService(service);
+
+  FirestoreService _setupFirestoreService(FirestoreService service) {
+    service.onBillSynced = _handleBillSynced;
+    service.onBillRejected = _handleBillRejected;
+    service.onExpenseSynced = _handleExpenseSynced;
+    service.onExpenseRejected = _handleExpenseRejected;
+    service.onHouseholdExpenseSynced = _handleHouseholdExpenseSynced;
+    service.onHouseholdExpenseRejected = _handleHouseholdExpenseRejected;
+    service.isOfflineMode = _isOffline;
+    return service;
+  }
+
+  void _handleBillSynced(String billId, String writeUid) {
+    final currentUid = auth?.currentUser?.uid;
+    final currentGen = _authEventGeneration;
+    if (currentUid == null ||
+        currentUid != writeUid ||
+        !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
+      return;
+    }
+    final index = bills.indexWhere((b) => b.id == billId);
+    if (index != -1) {
+      bills[index].isSaved = true;
+    }
+    if (selectedBill?.id == billId) {
+      selectedBill!.isSaved = true;
+    }
+    lastNotice = 'Bill synchronized with cloud.';
+    if (!firestoreService.hasPendingWrites) {
+      _isOffline = false;
+    }
+    notifyListeners();
+  }
+
+  void _handleBillRejected(String billId, String writeUid, dynamic error) {
+    final currentUid = auth?.currentUser?.uid;
+    final currentGen = _authEventGeneration;
+    if (currentUid == null ||
+        currentUid != writeUid ||
+        !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
+      return;
+    }
+    cloudError = 'Server rejected offline bill: $error';
+    lastNotice = 'Offline bill sync failed.';
+    notifyListeners();
+  }
+
+  void _handleExpenseSynced(String expenseId, String writeUid) {
+    final currentUid = auth?.currentUser?.uid;
+    final currentGen = _authEventGeneration;
+    if (currentUid == null ||
+        currentUid != writeUid ||
+        !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
+      return;
+    }
+    lastNotice = 'Expense synchronized with cloud.';
+    if (!firestoreService.hasPendingWrites) {
+      _isOffline = false;
+    }
+    notifyListeners();
+  }
+
+  void _handleExpenseRejected(String expenseId, String writeUid, dynamic error) {
+    final currentUid = auth?.currentUser?.uid;
+    final currentGen = _authEventGeneration;
+    if (currentUid == null ||
+        currentUid != writeUid ||
+        !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
+      return;
+    }
+    cloudError = 'Server rejected offline expense: $error';
+    lastNotice = 'Offline expense sync failed.';
+    notifyListeners();
+  }
+
+  void _handleHouseholdExpenseSynced(String expenseId, String writeUid) {
+    final currentUid = auth?.currentUser?.uid;
+    final currentGen = _authEventGeneration;
+    if (currentUid == null ||
+        currentUid != writeUid ||
+        !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
+      return;
+    }
+    lastNotice = 'Household expense synchronized with cloud.';
+    if (!firestoreService.hasPendingWrites) {
+      _isOffline = false;
+    }
+    notifyListeners();
+  }
+
+  void _handleHouseholdExpenseRejected(
+      String expenseId, String writeUid, dynamic error) {
+    final currentUid = auth?.currentUser?.uid;
+    final currentGen = _authEventGeneration;
+    if (currentUid == null ||
+        currentUid != writeUid ||
+        !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
+      return;
+    }
+    cloudError = 'Server rejected offline household expense: $error';
+    lastNotice = 'Offline household expense sync failed.';
+    notifyListeners();
+  }
 
   String verificationId = '';
   int? resendToken;
@@ -192,11 +298,20 @@ class AppState extends ChangeNotifier {
   void setOffline(bool offline) {
     if (_isOffline == offline) return;
     _isOffline = offline;
+    _firestoreService?.isOfflineMode = offline;
     notifyListeners();
   }
 
   bool _isNetworkError(dynamic error) {
     if (error == null) return false;
+    if (error is FirebaseException) {
+      final code = error.code.toLowerCase();
+      if (code == 'unavailable' ||
+          code == 'network-request-failed' ||
+          code == 'deadline-exceeded') {
+        return true;
+      }
+    }
     final message = error.toString().toLowerCase();
     return message.contains('network') ||
         message.contains('offline') ||
@@ -204,17 +319,106 @@ class AppState extends ChangeNotifier {
         message.contains('socketexception') ||
         message.contains('client is offline') ||
         message.contains('failed host lookup') ||
-        message.contains('connection timed out');
+        message.contains('connection timed out') ||
+        message.contains('connection closed');
   }
 
+  bool _isRetryingConnection = false;
+
   Future<void> retryConnection() async {
-    if (isDemoMode || auth?.currentUser == null) {
-      _isOffline = false;
-      notifyListeners();
+    final user = auth?.currentUser;
+    if (_isRetryingConnection || isDemoMode || user == null) {
+      if (isDemoMode || user == null) {
+        _isOffline = false;
+        notifyListeners();
+      }
       return;
     }
-    clearCloudError();
-    await refreshHouseholdExpenses();
+    final uid = user.uid;
+    final authGeneration = _authEventGeneration;
+    _isRetryingConnection = true;
+
+    try {
+      clearCloudError();
+      await refreshHouseholdExpenses();
+      if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+        return;
+      }
+
+      if (_billsLoaded || firestoreService.pendingBillIds.isNotEmpty) {
+        final page1 = await firestoreService.loadBillsPage(limit: 50);
+        if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+          return;
+        }
+        if (!isDemoMode && isAuthenticated) {
+          final mergedById = <String, DemoBill>{
+            for (final b in bills) b.id: b,
+          };
+          for (final b in page1.items) {
+            mergedById[b.id] = b;
+          }
+          final merged = mergedById.values.toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          bills
+            ..clear()
+            ..addAll(merged);
+          _billsLoaded = true;
+          if (!page1.hasMore) {
+            _lastBillDoc = page1.lastDocument;
+            hasMoreBills = false;
+          } else if (_lastBillDoc == null) {
+            _lastBillDoc = page1.lastDocument;
+            hasMoreBills = true;
+          }
+        }
+      }
+
+      if (role != UserRole.customer &&
+          (_expensesLoaded || firestoreService.pendingExpenseIds.isNotEmpty)) {
+        final page1 = await firestoreService.loadExpensesPage(limit: 50);
+        if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+          return;
+        }
+        if (!isDemoMode && isAuthenticated) {
+          final mergedById = <String, DemoExpense>{
+            for (final e in expenses) e.id: e,
+          };
+          for (final e in page1.items) {
+            mergedById[e.id] = e;
+          }
+          final merged = mergedById.values.toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          expenses
+            ..clear()
+            ..addAll(merged);
+          _expensesLoaded = true;
+          if (!page1.hasMore) {
+            _lastExpenseDoc = page1.lastDocument;
+            hasMoreExpenses = false;
+          } else if (_lastExpenseDoc == null) {
+            _lastExpenseDoc = page1.lastDocument;
+            hasMoreExpenses = true;
+          }
+        }
+      }
+
+      if (!isDemoMode && isAuthenticated) {
+        _isOffline = firestoreService.lastOperationWasOffline ||
+            firestoreService.hasPendingWrites;
+      }
+    } catch (e) {
+      if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+        return;
+      }
+      if (_isNetworkError(e)) {
+        _isOffline = true;
+      }
+    } finally {
+      _isRetryingConnection = false;
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        notifyListeners();
+      }
+    }
   }
 
   ThemeMode _themeMode = ThemeMode.system;
@@ -436,69 +640,40 @@ class AppState extends ChangeNotifier {
         action: () async {
           // Stage all reads first. If one collection fails, do not apply only a
           // subset of cloud data alongside demo or stale records.
-          final cloudBills = await firestoreService.loadBills();
-          if (!isCurrentLoad()) return;
-          final cloudExpenses = await firestoreService.loadExpenses();
-          if (!isCurrentLoad()) return;
           final now = DateTime.now();
-          final startOfMonth = DateTime(now.year, now.month, 1);
-          final initialExpensePage = await firestoreService
-              .loadHouseholdExpensesPage(limit: 50);
-          if (!isCurrentLoad()) return;
-
-          final cloudHouseholdExpenses = <HouseholdExpense>[
-            ...initialExpensePage.items,
-          ];
-          var lastDoc = initialExpensePage.lastDocument;
-          var hasMore = initialExpensePage.hasMore;
-
-          while (hasMore &&
-              lastDoc != null &&
-              cloudHouseholdExpenses.isNotEmpty) {
-            final oldestLoaded = cloudHouseholdExpenses.last.createdAt;
-            if (oldestLoaded.isBefore(startOfMonth)) {
-              break;
-            }
-            final nextPage = await firestoreService.loadHouseholdExpensesPage(
-              startAfter: lastDoc,
-              limit: 50,
-            );
-            if (!isCurrentLoad()) return;
-            if (nextPage.items.isEmpty) {
-              hasMore = false;
-              break;
-            }
-            cloudHouseholdExpenses.addAll(nextPage.items);
-            lastDoc = nextPage.lastDocument;
-            hasMore = nextPage.hasMore;
-          }
+          final householdBundle = await _loadHouseholdPageAndCurrentMonth(
+            now: now,
+            isStillValid: isCurrentLoad,
+          );
+          if (!isCurrentLoad() || householdBundle == null) return;
           final cloudSavedShops = await firestoreService.loadSavedShops();
           if (!isCurrentLoad()) return;
           final cloudClaims = await firestoreService.loadClaimedReceipts();
           if (!isCurrentLoad()) return;
-          final cloudMonthlyExpenses = await firestoreService
-              .loadHouseholdExpensesForMonth(now.year, now.month);
-          if (!isCurrentLoad()) return;
 
-          bills
-            ..clear()
-            ..addAll(cloudBills);
+          bills.clear();
+          _billsLoaded = false;
+          _lastBillDoc = null;
+          hasMoreBills = false;
           claimedReceipts
             ..clear()
             ..addAll(cloudClaims);
-          expenses
-            ..clear()
-            ..addAll(cloudExpenses);
+          expenses.clear();
+          _expensesLoaded = false;
+          _lastExpenseDoc = null;
+          hasMoreExpenses = false;
           householdExpenses
             ..clear()
-            ..addAll(cloudHouseholdExpenses);
-          _lastHouseholdExpenseDoc = lastDoc;
-          hasMoreHouseholdExpenses = hasMore;
+            ..addAll(householdBundle.page.items);
+          _lastHouseholdExpenseDoc = householdBundle.page.lastDocument;
+          hasMoreHouseholdExpenses = householdBundle.page.hasMore;
           _monthlyHouseholdExpenses
             ..clear()
-            ..addAll(cloudMonthlyExpenses);
+            ..addAll(householdBundle.monthlyItems);
           _loadedMonthlyExpensesYear = now.year;
           _loadedMonthlyExpensesMonth = now.month;
+          _isOffline = firestoreService.lastOperationWasOffline ||
+              firestoreService.hasPendingWrites;
           savedShops
             ..clear()
             ..addAll(cloudSavedShops);
@@ -1136,7 +1311,7 @@ class AppState extends ChangeNotifier {
       authenticationCleanupStatus =
           'The previous sign-in could not be closed. Retry cleanup before signing in again.';
       signOutError =
-          'Could not sign out. Check your connection and try again. ($e)';
+          'Could not sign out. Check your connection and try again.';
       return false;
     } finally {
       if (_authEventGeneration == eventGeneration) {
@@ -1177,6 +1352,34 @@ class AppState extends ChangeNotifier {
     isLoadingMoreHouseholdExpenses = false;
     _lastHouseholdExpenseDoc = null;
     _pendingHouseholdExpenseOperations.clear();
+    _billsLoaded = false;
+    hasMoreBills = false;
+    isLoadingBills = false;
+    isLoadingMoreBills = false;
+    _lastBillDoc = null;
+    _billsLoadFuture = null;
+    _billsLoadFutureIsAll = false;
+    _expensesLoaded = false;
+    hasMoreExpenses = false;
+    isLoadingExpenses = false;
+    isLoadingMoreExpenses = false;
+    _lastExpenseDoc = null;
+    _expensesLoadFuture = null;
+    _expensesLoadFutureIsAll = false;
+    _billsLoaded = false;
+    hasMoreBills = false;
+    isLoadingBills = false;
+    isLoadingMoreBills = false;
+    _lastBillDoc = null;
+    _billsLoadFuture = null;
+    _billsLoadFutureIsAll = false;
+    _expensesLoaded = false;
+    hasMoreExpenses = false;
+    isLoadingExpenses = false;
+    isLoadingMoreExpenses = false;
+    _lastExpenseDoc = null;
+    _expensesLoadFuture = null;
+    _expensesLoadFutureIsAll = false;
   }
 
   bool _isCurrentAuthenticatedSession(String uid, int generation) =>
@@ -1191,6 +1394,7 @@ class AppState extends ChangeNotifier {
     _retryableCloudBill = null;
     _retryableCloudExpense = null;
     _retryableHouseholdExpense = null;
+    _firestoreService?.clearPendingWrites();
     isDemoMode = true;
     isCloudLoading = false;
     hasExistingCloudProfile = false;
@@ -1222,6 +1426,20 @@ class AppState extends ChangeNotifier {
     isLoadingMoreHouseholdExpenses = false;
     _lastHouseholdExpenseDoc = null;
     _pendingHouseholdExpenseOperations.clear();
+    _billsLoaded = false;
+    hasMoreBills = false;
+    isLoadingBills = false;
+    isLoadingMoreBills = false;
+    _lastBillDoc = null;
+    _billsLoadFuture = null;
+    _billsLoadFutureIsAll = false;
+    _expensesLoaded = false;
+    hasMoreExpenses = false;
+    isLoadingExpenses = false;
+    isLoadingMoreExpenses = false;
+    _lastExpenseDoc = null;
+    _expensesLoadFuture = null;
+    _expensesLoadFutureIsAll = false;
     _monthlyHouseholdExpenses.clear();
     _loadedMonthlyExpensesYear = null;
     _loadedMonthlyExpensesMonth = null;
@@ -1366,6 +1584,7 @@ class AppState extends ChangeNotifier {
     _authEventGeneration++;
     _profileLoadGeneration++;
     unawaited(_authSubscription?.cancel());
+    _firestoreService?.clearPendingWrites();
     super.dispose();
   }
 
@@ -1558,15 +1777,79 @@ class AppState extends ChangeNotifier {
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   List<DemoBill> get udhaarBills =>
-      bills.where((bill) => bill.isUdhaar && !bill.isSettled).toList();
+      shopBills.where((bill) => bill.isUdhaar && !bill.isSettled).toList();
 
-  double get recordedSales => shopBills
-      .where((b) => !b.isUdhaar)
-      .fold<double>(0, (sum, bill) => sum + bill.total);
-  double get expensesTotal =>
-      expenses.fold<double>(0, (sum, item) => sum + item.amount);
+  List<DemoBill> get settledUdhaarBills =>
+      shopBills.where((bill) => bill.isUdhaar && bill.isSettled).toList();
+
+  List<DemoBill> get paidBills =>
+      shopBills.where((bill) => !bill.isUdhaar || bill.isSettled).toList();
+
+  double get grossSales =>
+      shopBills.fold<double>(0, (sum, bill) => sum + bill.total);
+
+  double get recordedSales => grossSales;
+
+  double get collectedPayments =>
+      paidBills.fold<double>(0, (sum, bill) => sum + bill.total);
+
   double get outstandingTotal =>
       udhaarBills.fold<double>(0, (sum, bill) => sum + bill.total);
+
+  double get expensesTotal =>
+      expenses.fold<double>(0, (sum, item) => sum + item.amount);
+
+  bool isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  bool isSameMonth(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month;
+
+  double todayGrossSales({DateTime? now}) {
+    final target = now ?? DateTime.now();
+    return shopBills
+        .where((b) => isSameDay(b.createdAt, target))
+        .fold<double>(0, (sum, b) => sum + b.total);
+  }
+
+  double todayCollectedPayments({DateTime? now}) {
+    final target = now ?? DateTime.now();
+    return shopBills.where((b) {
+      if (!b.isUdhaar) {
+        return isSameDay(b.createdAt, target);
+      }
+      if (b.isSettled) {
+        if (b.settledAt != null) {
+          return isSameDay(b.settledAt!, target);
+        }
+        return isSameDay(b.createdAt, target);
+      }
+      return false;
+    }).fold<double>(0, (sum, b) => sum + b.total);
+  }
+
+  double monthlyGrossSales({DateTime? now}) {
+    final target = now ?? DateTime.now();
+    return shopBills
+        .where((b) => isSameMonth(b.createdAt, target))
+        .fold<double>(0, (sum, b) => sum + b.total);
+  }
+
+  double monthlyCollectedPayments({DateTime? now}) {
+    final target = now ?? DateTime.now();
+    return shopBills.where((b) {
+      if (!b.isUdhaar) {
+        return isSameMonth(b.createdAt, target);
+      }
+      if (b.isSettled) {
+        if (b.settledAt != null) {
+          return isSameMonth(b.settledAt!, target);
+        }
+        return isSameMonth(b.createdAt, target);
+      }
+      return false;
+    }).fold<double>(0, (sum, b) => sum + b.total);
+  }
 
   void openBill(DemoBill bill) {
     selectedClaimedReceipt = null;
@@ -1764,13 +2047,27 @@ class AppState extends ChangeNotifier {
           'Your sign-in session changed before the bill was saved.',
         );
       }
-      bills.insert(0, bill);
+      if (!bills.any((b) => b.id == bill.id)) {
+        bills.insert(0, bill);
+      }
       if (identical(_retryableCloudBill, bill)) _retryableCloudBill = null;
       selectedBill = bill;
       page = vendorMode ? 'vendorReceipt' : 'receipt';
-      lastNotice = 'Bill created successfully.';
+      final isPending = firestoreService.isBillPendingSync(bill.id);
+      if (isPending) {
+        bill.isSaved = false;
+        lastNotice = 'Bill saved offline. Pending synchronization when online.';
+        _isOffline = true;
+      } else {
+        bill.isSaved = true;
+        if (!lastNotice.contains('synchronized')) {
+          lastNotice = 'Bill created successfully.';
+        }
+        if (!firestoreService.hasPendingWrites) {
+          _isOffline = false;
+        }
+      }
       cloudError = null;
-      _isOffline = false;
       return bill;
     } catch (e) {
       if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
@@ -1779,6 +2076,9 @@ class AppState extends ChangeNotifier {
       if (e is BillIdCollisionException &&
           identical(_retryableCloudBill, bill)) {
         _retryableCloudBill = null;
+      }
+      if (_isNetworkError(e)) {
+        _isOffline = true;
       }
       cloudError = e.toString();
       lastNotice = 'Failed to save bill to cloud: $e';
@@ -1819,11 +2119,14 @@ class AppState extends ChangeNotifier {
   }
 
   Future<bool> saveSelectedBill() async {
-    if (selectedBill == null) return false;
+    final bill = selectedBill;
+    if (bill == null) return false;
     if (isCloudLoading || isSigningOut) return false;
 
     if (isDemoMode || !isAuthenticated) {
-      selectedBill!.isSaved = true;
+      bill.isSaved = true;
+      final billIndex = bills.indexWhere((b) => b.id == bill.id);
+      if (billIndex != -1) bills[billIndex].isSaved = true;
       lastNotice = 'Receipt saved (demo).';
       cloudError = null;
       _isOffline = false;
@@ -1838,14 +2141,15 @@ class AppState extends ChangeNotifier {
     final authGeneration = _authEventGeneration;
 
     final updatedBill = DemoBill(
-      id: selectedBill!.id,
-      store: selectedBill!.store,
-      items: selectedBill!.items,
-      createdAt: selectedBill!.createdAt,
-      paymentMode: selectedBill!.paymentMode,
-      customerPhone: selectedBill!.customerPhone,
-      isUdhaar: selectedBill!.isUdhaar,
-      isSettled: selectedBill!.isSettled,
+      id: bill.id,
+      store: bill.store,
+      items: bill.items,
+      createdAt: bill.createdAt,
+      paymentMode: bill.paymentMode,
+      customerPhone: bill.customerPhone,
+      isUdhaar: bill.isUdhaar,
+      isSettled: bill.isSettled,
+      settledAt: bill.settledAt,
       isSaved: true,
     );
 
@@ -1854,7 +2158,11 @@ class AppState extends ChangeNotifier {
       if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
         return false;
       }
-      selectedBill!.isSaved = true;
+      if (selectedBill?.id == bill.id) {
+        selectedBill!.isSaved = true;
+      }
+      final billIndex = bills.indexWhere((b) => b.id == bill.id);
+      if (billIndex != -1) bills[billIndex].isSaved = true;
       lastNotice = 'Receipt saved to cloud.';
       cloudError = null;
       _isOffline = false;
@@ -1867,10 +2175,8 @@ class AppState extends ChangeNotifier {
       lastNotice = 'Failed to save receipt to cloud: $e';
       return false;
     } finally {
-      if (uid != null && _isCurrentAuthenticatedSession(uid, authGeneration)) {
-        isCloudLoading = false;
-        notifyListeners();
-      }
+      isCloudLoading = false;
+      notifyListeners();
     }
   }
 
@@ -1886,8 +2192,10 @@ class AppState extends ChangeNotifier {
     }
 
     if (bill.isSettled) return true;
+    final now = DateTime.now();
     if (isDemoMode || !isAuthenticated) {
       bill.isSettled = true;
+      bill.settledAt = now;
       lastNotice = '${bill.id} settled (demo).';
       cloudError = null;
       _isOffline = false;
@@ -1910,6 +2218,7 @@ class AppState extends ChangeNotifier {
       customerPhone: bill.customerPhone,
       isUdhaar: bill.isUdhaar,
       isSettled: true,
+      settledAt: now,
       isSaved: bill.isSaved,
     );
 
@@ -1919,6 +2228,7 @@ class AppState extends ChangeNotifier {
         return false;
       }
       bill.isSettled = true;
+      bill.settledAt = now;
       lastNotice = '${bill.id} marked as settled.';
       cloudError = null;
       _isOffline = false;
@@ -2010,7 +2320,9 @@ class AppState extends ChangeNotifier {
       if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
         return false;
       }
-      householdExpenses.insert(0, expense);
+      if (!householdExpenses.any((e) => e.id == expense.id)) {
+        householdExpenses.insert(0, expense);
+      }
       if (identical(_retryableHouseholdExpense, expense)) {
         _retryableHouseholdExpense = null;
       }
@@ -2026,14 +2338,30 @@ class AppState extends ChangeNotifier {
           );
         }
       }
-      lastNotice = 'Household expense saved to cloud.';
+      final isPending =
+          firestoreService.isHouseholdExpensePendingSync(expense.id);
+      if (isPending) {
+        lastNotice =
+            'Household expense saved offline. Pending synchronization when online.';
+        _isOffline = true;
+      } else {
+        if (!lastNotice.contains('synchronized')) {
+          lastNotice = 'Household expense saved to cloud.';
+        }
+        if (!firestoreService.hasPendingWrites) {
+          _isOffline = false;
+        }
+      }
       _pushPage('householdExpenses');
       cloudError = null;
-      _isOffline = false;
       return true;
     } catch (error) {
       if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
         return false;
+      }
+      if (error is ExpenseIdCollisionException &&
+          identical(_retryableHouseholdExpense, expense)) {
+        _retryableHouseholdExpense = null;
       }
       if (_isNetworkError(error)) {
         _isOffline = true;
@@ -2044,6 +2372,344 @@ class AppState extends ChangeNotifier {
     } finally {
       if (uid != null && _isCurrentAuthenticatedSession(uid, authGeneration)) {
         isCloudLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  bool _billsLoaded = false;
+  bool hasMoreBills = false;
+  bool isLoadingBills = false;
+  bool isLoadingMoreBills = false;
+  DocumentSnapshot<Map<String, dynamic>>? _lastBillDoc;
+  Future<void>? _billsLoadFuture;
+  bool _billsLoadFutureIsAll = false;
+
+  bool _expensesLoaded = false;
+  bool hasMoreExpenses = false;
+  bool isLoadingExpenses = false;
+  bool isLoadingMoreExpenses = false;
+  DocumentSnapshot<Map<String, dynamic>>? _lastExpenseDoc;
+  Future<void>? _expensesLoadFuture;
+  bool _expensesLoadFutureIsAll = false;
+
+  Future<void> ensureBillsLoaded({bool loadAll = false, int pageSize = 50}) async {
+    if (_disposed || isDemoMode || !isAuthenticated) {
+      hasMoreBills = false;
+      return;
+    }
+    if (_billsLoaded && (!loadAll || !hasMoreBills)) {
+      return;
+    }
+    if (_billsLoadFuture != null) {
+      if (!loadAll || _billsLoadFutureIsAll) {
+        return _billsLoadFuture!;
+      }
+      await _billsLoadFuture;
+      if (_disposed || isDemoMode || !isAuthenticated) return;
+      if (_billsLoaded && !hasMoreBills) return;
+      if (_billsLoadFuture != null) {
+        return _billsLoadFuture!;
+      }
+    }
+
+    final uid = auth?.currentUser?.uid;
+    final authGeneration = _authEventGeneration;
+    if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+      return;
+    }
+
+    final completer = Completer<void>();
+    _billsLoadFuture = completer.future;
+    _billsLoadFutureIsAll = loadAll;
+    isLoadingBills = true;
+
+    try {
+      if (!_billsLoaded) {
+        final page1 = await firestoreService.loadBillsPage(limit: pageSize);
+        if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+          return;
+        }
+        final mergedById = <String, DemoBill>{for (final b in bills) b.id: b};
+        for (final b in page1.items) {
+          mergedById[b.id] = b;
+        }
+        final sorted = mergedById.values.toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        bills
+          ..clear()
+          ..addAll(sorted);
+        _billsLoaded = true;
+        _lastBillDoc = page1.lastDocument;
+        hasMoreBills = page1.hasMore;
+        _isOffline = firestoreService.lastOperationWasOffline ||
+            firestoreService.hasPendingWrites;
+      }
+
+      while (loadAll && hasMoreBills && _lastBillDoc != null) {
+        final nextPage = await firestoreService.loadBillsPage(
+          startAfter: _lastBillDoc,
+          limit: pageSize,
+        );
+        if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+          return;
+        }
+        if (nextPage.items.isEmpty) {
+          hasMoreBills = false;
+          break;
+        }
+        final mergedById = <String, DemoBill>{for (final b in bills) b.id: b};
+        for (final b in nextPage.items) {
+          mergedById[b.id] = b;
+        }
+        final sorted = mergedById.values.toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        bills
+          ..clear()
+          ..addAll(sorted);
+        _lastBillDoc = nextPage.lastDocument;
+        hasMoreBills = nextPage.hasMore;
+        _isOffline = firestoreService.lastOperationWasOffline ||
+            firestoreService.hasPendingWrites;
+      }
+    } catch (e) {
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        if (_isNetworkError(e)) {
+          _isOffline = true;
+        }
+        cloudError = 'Could not load bills: $e';
+      }
+    } finally {
+      if (identical(_billsLoadFuture, completer.future)) {
+        _billsLoadFuture = null;
+        _billsLoadFutureIsAll = false;
+      }
+      isLoadingBills = false;
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> loadMoreBills({int pageSize = 50}) async {
+    if (isDemoMode) {
+      hasMoreBills = false;
+      return false;
+    }
+    if (isLoadingMoreBills || !hasMoreBills) {
+      return false;
+    }
+    final lastDoc = _lastBillDoc;
+    if (lastDoc == null) {
+      hasMoreBills = false;
+      return false;
+    }
+    final uid = auth?.currentUser?.uid;
+    final authGeneration = _authEventGeneration;
+    if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+      return false;
+    }
+
+    isLoadingMoreBills = true;
+    notifyListeners();
+
+    try {
+      final page = await firestoreService.loadBillsPage(
+        startAfter: lastDoc,
+        limit: pageSize,
+      );
+      if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+        return false;
+      }
+      final mergedById = <String, DemoBill>{for (final b in bills) b.id: b};
+      for (final b in page.items) {
+        mergedById[b.id] = b;
+      }
+      final sorted = mergedById.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      bills
+        ..clear()
+        ..addAll(sorted);
+      _lastBillDoc = page.lastDocument;
+      hasMoreBills = page.hasMore;
+      _isOffline = firestoreService.lastOperationWasOffline ||
+          firestoreService.hasPendingWrites;
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        isLoadingMoreBills = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> ensureExpensesLoaded({
+    bool loadAll = false,
+    int pageSize = 50,
+  }) async {
+    if (_disposed ||
+        isDemoMode ||
+        !isAuthenticated ||
+        role == UserRole.customer) {
+      hasMoreExpenses = false;
+      return;
+    }
+    if (_expensesLoaded && (!loadAll || !hasMoreExpenses)) {
+      return;
+    }
+    if (_expensesLoadFuture != null) {
+      if (!loadAll || _expensesLoadFutureIsAll) {
+        return _expensesLoadFuture!;
+      }
+      await _expensesLoadFuture;
+      if (_disposed || isDemoMode || !isAuthenticated) return;
+      if (_expensesLoaded && !hasMoreExpenses) return;
+      if (_expensesLoadFuture != null) {
+        return _expensesLoadFuture!;
+      }
+    }
+
+    final uid = auth?.currentUser?.uid;
+    final authGeneration = _authEventGeneration;
+    if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+      return;
+    }
+
+    final completer = Completer<void>();
+    _expensesLoadFuture = completer.future;
+    _expensesLoadFutureIsAll = loadAll;
+    isLoadingExpenses = true;
+
+    try {
+      if (!_expensesLoaded) {
+        final page1 = await firestoreService.loadExpensesPage(limit: pageSize);
+        if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+          return;
+        }
+        final mergedById = <String, DemoExpense>{
+          for (final e in expenses) e.id: e,
+        };
+        for (final e in page1.items) {
+          mergedById[e.id] = e;
+        }
+        final sorted = mergedById.values.toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        expenses
+          ..clear()
+          ..addAll(sorted);
+        _expensesLoaded = true;
+        _lastExpenseDoc = page1.lastDocument;
+        hasMoreExpenses = page1.hasMore;
+        _isOffline = firestoreService.lastOperationWasOffline ||
+            firestoreService.hasPendingWrites;
+      }
+
+      while (loadAll && hasMoreExpenses && _lastExpenseDoc != null) {
+        final nextPage = await firestoreService.loadExpensesPage(
+          startAfter: _lastExpenseDoc,
+          limit: pageSize,
+        );
+        if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+          return;
+        }
+        if (nextPage.items.isEmpty) {
+          hasMoreExpenses = false;
+          break;
+        }
+        final mergedById = <String, DemoExpense>{
+          for (final e in expenses) e.id: e,
+        };
+        for (final e in nextPage.items) {
+          mergedById[e.id] = e;
+        }
+        final sorted = mergedById.values.toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        expenses
+          ..clear()
+          ..addAll(sorted);
+        _lastExpenseDoc = nextPage.lastDocument;
+        hasMoreExpenses = nextPage.hasMore;
+        _isOffline = firestoreService.lastOperationWasOffline ||
+            firestoreService.hasPendingWrites;
+      }
+    } catch (e) {
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        if (_isNetworkError(e)) {
+          _isOffline = true;
+        }
+        cloudError = 'Could not load expenses: $e';
+      }
+    } finally {
+      if (identical(_expensesLoadFuture, completer.future)) {
+        _expensesLoadFuture = null;
+        _expensesLoadFutureIsAll = false;
+      }
+      isLoadingExpenses = false;
+      if (!completer.isCompleted) {
+        completer.complete();
+      }
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<bool> loadMoreExpenses({int pageSize = 50}) async {
+    if (isDemoMode || role == UserRole.customer) {
+      hasMoreExpenses = false;
+      return false;
+    }
+    if (isLoadingMoreExpenses || !hasMoreExpenses) {
+      return false;
+    }
+    final lastDoc = _lastExpenseDoc;
+    if (lastDoc == null) {
+      hasMoreExpenses = false;
+      return false;
+    }
+    final uid = auth?.currentUser?.uid;
+    final authGeneration = _authEventGeneration;
+    if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+      return false;
+    }
+
+    isLoadingMoreExpenses = true;
+    notifyListeners();
+
+    try {
+      final page = await firestoreService.loadExpensesPage(
+        startAfter: lastDoc,
+        limit: pageSize,
+      );
+      if (_disposed || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+        return false;
+      }
+      final mergedById = <String, DemoExpense>{
+        for (final e in expenses) e.id: e,
+      };
+      for (final e in page.items) {
+        mergedById[e.id] = e;
+      }
+      final sorted = mergedById.values.toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      expenses
+        ..clear()
+        ..addAll(sorted);
+      _lastExpenseDoc = page.lastDocument;
+      hasMoreExpenses = page.hasMore;
+      _isOffline = firestoreService.lastOperationWasOffline ||
+          firestoreService.hasPendingWrites;
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        isLoadingMoreExpenses = false;
         notifyListeners();
       }
     }
@@ -2063,6 +2729,12 @@ class AppState extends ChangeNotifier {
       return false;
     }
 
+    final uid = auth?.currentUser?.uid;
+    final authGeneration = _authEventGeneration;
+    if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+      return false;
+    }
+
     isLoadingMoreHouseholdExpenses = true;
     notifyListeners();
 
@@ -2071,7 +2743,12 @@ class AppState extends ChangeNotifier {
         startAfter: lastDoc,
         limit: pageSize,
       );
-      if (_disposed || isDemoMode) return false;
+      if (_disposed ||
+          isDemoMode ||
+          isSigningOut ||
+          !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+        return false;
+      }
 
       final existingIds = householdExpenses.map((e) => e.id).toSet();
       for (final item in page.items) {
@@ -2086,8 +2763,10 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       return false;
     } finally {
-      isLoadingMoreHouseholdExpenses = false;
-      notifyListeners();
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        isLoadingMoreHouseholdExpenses = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -2172,6 +2851,63 @@ class AppState extends ChangeNotifier {
   bool _isRefreshingHouseholdExpenses = false;
   bool get isRefreshingHouseholdExpenses => _isRefreshingHouseholdExpenses;
 
+  Future<({HouseholdExpensePage page, List<HouseholdExpense> monthlyItems})?>
+      _loadHouseholdPageAndCurrentMonth({
+    required DateTime now,
+    required bool Function() isStillValid,
+  }) async {
+    final pageResult = await firestoreService.loadHouseholdExpensesPage(
+      limit: 50,
+    );
+    if (!isStillValid()) return null;
+
+    final startOfMonth = DateTime(now.year, now.month, 1);
+    final endOfMonth = DateTime(now.year, now.month + 1, 1);
+    bool isInCurrentMonth(HouseholdExpense e) {
+      if (e.isVoided) return false;
+      final effective = e.effectiveDate;
+      return !effective.isBefore(startOfMonth) &&
+          effective.isBefore(endOfMonth);
+    }
+
+    // Case A: Fewer than 50 total documents -> entire collection is already in
+    // pageResult.items; derive monthly aggregate in memory without extra queries.
+    if (!pageResult.hasMore) {
+      final monthly = pageResult.items.where(isInCurrentMonth).toList()
+        ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+      return (page: pageResult, monthlyItems: monthly);
+    }
+
+    // Case B: 50+ total documents and page 1 already reaches before startOfMonth ->
+    // all createdAt >= startOfMonth entries are in pageResult.items; skip createdAt query.
+    if (pageResult.items.isNotEmpty &&
+        pageResult.items.last.createdAt.isBefore(startOfMonth)) {
+      final expenseDateMatches = await firestoreService
+          .loadHouseholdExpensesByExpenseDateRange(startOfMonth, endOfMonth);
+      if (!isStillValid()) return null;
+
+      final merged = <String, HouseholdExpense>{};
+      for (final e in pageResult.items) {
+        merged[e.id] = e;
+      }
+      for (final e in expenseDateMatches) {
+        merged[e.id] = e;
+      }
+      final monthly = merged.values.where(isInCurrentMonth).toList()
+        ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+      return (page: pageResult, monthlyItems: monthly);
+    }
+
+    // Case C: 50+ documents created in the current month -> fetch complete month
+    // via both date queries while keeping Daily Log at 50 items.
+    final monthlyResult = await firestoreService.loadHouseholdExpensesForMonth(
+      now.year,
+      now.month,
+    );
+    if (!isStillValid()) return null;
+    return (page: pageResult, monthlyItems: monthlyResult);
+  }
+
   /// Refreshes the current month's household expenses from Firestore.
   ///
   /// In demo mode or when unauthenticated, this is a no-op.
@@ -2181,6 +2917,7 @@ class AppState extends ChangeNotifier {
     }
     final uid = auth?.currentUser?.uid;
     final authGeneration = _authEventGeneration;
+    _isRefreshingHouseholdExpenses = true;
     try {
       final now = DateTime.now();
       final items = await firestoreService.loadHouseholdExpensesForMonth(
@@ -2199,7 +2936,8 @@ class AppState extends ChangeNotifier {
       _loadedMonthlyExpensesYear = now.year;
       _loadedMonthlyExpensesMonth = now.month;
       cloudError = null;
-      _isOffline = false;
+      _isOffline = firestoreService.lastOperationWasOffline ||
+          firestoreService.hasPendingWrites;
       notifyListeners();
     } catch (e) {
       if (_disposed ||
@@ -2213,6 +2951,8 @@ class AppState extends ChangeNotifier {
       }
       cloudError = 'Could not refresh insights: $e';
       notifyListeners();
+    } finally {
+      _isRefreshingHouseholdExpenses = false;
     }
   }
 
@@ -2230,29 +2970,30 @@ class AppState extends ChangeNotifier {
     _isRefreshingHouseholdExpenses = true;
     try {
       final now = DateTime.now();
-      final pageResult = await firestoreService.loadHouseholdExpensesPage(
-        limit: 50,
+      final bundle = await _loadHouseholdPageAndCurrentMonth(
+        now: now,
+        isStillValid: () =>
+            !_disposed &&
+            !isSigningOut &&
+            uid != null &&
+            _isCurrentAuthenticatedSession(uid, authGeneration),
       );
-      final monthlyResult = await firestoreService
-          .loadHouseholdExpensesForMonth(now.year, now.month);
-      if (_disposed ||
-          isSigningOut ||
-          uid == null ||
-          !_isCurrentAuthenticatedSession(uid, authGeneration)) {
+      if (bundle == null) {
         return;
       }
       householdExpenses
         ..clear()
-        ..addAll(pageResult.items);
-      _lastHouseholdExpenseDoc = pageResult.lastDocument;
-      hasMoreHouseholdExpenses = pageResult.hasMore;
+        ..addAll(bundle.page.items);
+      _lastHouseholdExpenseDoc = bundle.page.lastDocument;
+      hasMoreHouseholdExpenses = bundle.page.hasMore;
       _monthlyHouseholdExpenses
         ..clear()
-        ..addAll(monthlyResult);
+        ..addAll(bundle.monthlyItems);
       _loadedMonthlyExpensesYear = now.year;
       _loadedMonthlyExpensesMonth = now.month;
       cloudError = null;
-      _isOffline = false;
+      _isOffline = firestoreService.lastOperationWasOffline ||
+          firestoreService.hasPendingWrites;
       notifyListeners();
     } catch (e) {
       if (_disposed ||
@@ -2648,20 +3389,39 @@ class AppState extends ChangeNotifier {
       if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
         return false;
       }
-      expenses.insert(0, expense);
+      if (!expenses.any((e) => e.id == expense.id)) {
+        expenses.insert(0, expense);
+      }
       if (identical(_retryableCloudExpense, expense)) {
         _retryableCloudExpense = null;
       }
-      lastNotice = 'Expense saved to cloud.';
+      final isPending = firestoreService.isExpensePendingSync(expense.id);
+      if (isPending) {
+        lastNotice = 'Expense saved offline. Pending synchronization when online.';
+        _isOffline = true;
+      } else {
+        if (!lastNotice.contains('synchronized')) {
+          lastNotice = 'Expense saved to cloud.';
+        }
+        if (!firestoreService.hasPendingWrites) {
+          _isOffline = false;
+        }
+      }
       _pushPage('expenseSaved');
       cloudError = null;
-      _isOffline = false;
       return true;
     } catch (e) {
       // A write from the previous account/session must not surface an error
       // into a demo session or a newly authenticated account.
       if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
         return false;
+      }
+      if (e is ExpenseIdCollisionException &&
+          identical(_retryableCloudExpense, expense)) {
+        _retryableCloudExpense = null;
+      }
+      if (_isNetworkError(e)) {
+        _isOffline = true;
       }
       // Keep the same expense ID for an identical retry after an ambiguous
       // acknowledgement, preventing duplicate ledger entries.
@@ -3061,7 +3821,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     final remaining = otpCooldownSecondsRemaining;
-    if (remaining > 0 && !isResend) {
+    if (remaining > 0) {
       final err = 'Please wait ${remaining}s before requesting another OTP.';
       phoneAuthError = err;
       notifyListeners();
@@ -3193,7 +3953,7 @@ class AppState extends ChangeNotifier {
     }
     if (isPhoneAuthLoading || _pendingCredentialSignIn != null) return;
     final cleanCode = smsCode.trim();
-    if (cleanCode.length != 6) {
+    if (!RegExp(r'^\d{6}$').hasMatch(cleanCode)) {
       const err = 'Please enter a valid 6-digit OTP.';
       phoneAuthError = err;
       notifyListeners();
@@ -3310,6 +4070,39 @@ class AppState extends ChangeNotifier {
   @visibleForTesting
   String mapAuthException(dynamic e) => _mapAuthException(e);
 
+  DeletionAuthProvider get deletionAuthProvider {
+    if (isDemoMode || _explicitDemoSession) return DeletionAuthProvider.unsupported;
+    final user = auth?.currentUser;
+    if (user == null) return DeletionAuthProvider.unsupported;
+
+    final providers = user.providerData.map((p) => p.providerId).toSet();
+    final phone = user.phoneNumber?.trim() ?? '';
+    final hasPhone = phone.isNotEmpty ||
+        providers.contains(PhoneAuthProvider.PROVIDER_ID);
+    final hasGoogle = providers.contains(GoogleAuthProvider.PROVIDER_ID);
+
+    if (user.providerData.isNotEmpty) {
+      final primary = user.providerData.first.providerId;
+      if (primary == GoogleAuthProvider.PROVIDER_ID) {
+        return DeletionAuthProvider.google;
+      }
+      if (primary == PhoneAuthProvider.PROVIDER_ID && hasPhone) {
+        return DeletionAuthProvider.phone;
+      }
+    }
+
+    if (hasGoogle && !hasPhone) {
+      return DeletionAuthProvider.google;
+    }
+    if (hasPhone) {
+      return DeletionAuthProvider.phone;
+    }
+    if (hasGoogle) {
+      return DeletionAuthProvider.google;
+    }
+    return DeletionAuthProvider.unsupported;
+  }
+
   Future<bool> sendDeletionReauthOtp({
     void Function(String verificationId)? onCodeSent,
     void Function(String error)? onError,
@@ -3385,6 +4178,72 @@ class AppState extends ChangeNotifier {
     return completer.future;
   }
 
+  Future<bool> deleteAccountWithGoogle({
+    bool skipFreshnessCheckForTest = false,
+  }) async {
+    if (isDemoMode || _explicitDemoSession) {
+      deletionError =
+          'Demo mode sessions cannot perform server-side account deletion.';
+      notifyListeners();
+      return false;
+    }
+
+    final user = auth?.currentUser;
+    if (user == null) {
+      deletionError = 'You must be signed in to delete your account.';
+      notifyListeners();
+      return false;
+    }
+
+    final hasGoogle = user.providerData.any(
+      (p) => p.providerId == GoogleAuthProvider.PROVIDER_ID,
+    );
+    if (!hasGoogle) {
+      deletionError =
+          'Google re-authentication is not available for this account.';
+      notifyListeners();
+      return false;
+    }
+
+    if (isDeletingAccount) return false;
+
+    isDeletingAccount = true;
+    deletionError = null;
+    notifyListeners();
+
+    try {
+      final idToken = await googleSignInService.authenticate();
+      if (idToken == null) {
+        // User cancelled account selection; leave account untouched.
+        return false;
+      }
+
+      if (idToken.trim().isEmpty) {
+        deletionError =
+            'Google re-authentication could not obtain a valid token. Please try again.';
+        return false;
+      }
+
+      final credential = GoogleAuthProvider.credential(idToken: idToken);
+      await user.reauthenticateWithCredential(credential);
+
+      return await _completeAccountDeletion(
+        user,
+        skipFreshnessCheckForTest: skipFreshnessCheckForTest,
+      );
+    } on FirebaseAuthException catch (e) {
+      deletionError =
+          e.message ?? 'Google re-authentication failed. Please try again.';
+      return false;
+    } catch (e) {
+      deletionError = 'Account deletion failed: $e';
+      return false;
+    } finally {
+      isDeletingAccount = false;
+      notifyListeners();
+    }
+  }
+
   Future<bool> deleteAccountWithOtp(
     String smsCode, {
     bool skipFreshnessCheckForTest = false,
@@ -3409,6 +4268,8 @@ class AppState extends ChangeNotifier {
       return false;
     }
 
+    if (isDeletingAccount) return false;
+
     isDeletingAccount = true;
     deletionError = null;
     notifyListeners();
@@ -3420,39 +4281,14 @@ class AppState extends ChangeNotifier {
       );
       await user.reauthenticateWithCredential(credential);
 
-      final deletionResult = await accountDeletionService.invokeDeletion(
+      return await _completeAccountDeletion(
+        user,
         skipFreshnessCheckForTest: skipFreshnessCheckForTest,
       );
-      if (deletionResult['success'] != true ||
-          deletionResult['completed'] != true) {
-        deletionError =
-            deletionResult['leaseActive'] == true
-                ? 'Account deletion is already in progress. Keep your session active and try again shortly.'
-                : 'The account deletion service has not confirmed completion. Your session is still active; retry after checking the account status.';
-        return false;
-      }
-
-      _clearCloudAccountState();
-      try {
-        if (_profilePhotoStore != null || profilePhotoPath != null) {
-          await profilePhotoStore.clear(user.uid);
-        }
-      } catch (_) {}
-      try {
-        await firestoreService.firestore.clearPersistence();
-      } catch (_) {}
-
-      try {
-        await auth?.signOut();
-      } catch (_) {}
-
-      _restoreDemoState();
-      isDemoMode = true;
-      deletionSuccessMessage =
-          'Your account and personal data have been permanently deleted.';
-      _navigationStack.clear();
-      page = 'splash';
-      return true;
+    } on FirebaseAuthException catch (e) {
+      deletionError =
+          e.message ?? 'SMS re-authentication failed. Check your code and try again.';
+      return false;
     } catch (e) {
       deletionError = 'Account deletion failed: $e';
       return false;
@@ -3460,6 +4296,48 @@ class AppState extends ChangeNotifier {
       isDeletingAccount = false;
       notifyListeners();
     }
+  }
+
+  Future<bool> _completeAccountDeletion(
+    User user, {
+    bool skipFreshnessCheckForTest = false,
+  }) async {
+    final deletionResult = await accountDeletionService.invokeDeletion(
+      skipFreshnessCheckForTest: skipFreshnessCheckForTest,
+    );
+    if (deletionResult['success'] != true ||
+        deletionResult['completed'] != true) {
+      deletionError =
+          deletionResult['leaseActive'] == true
+              ? 'Account deletion is already in progress. Keep your session active and try again shortly.'
+              : 'The account deletion service has not confirmed completion. Your session is still active; retry after checking the account status.';
+      return false;
+    }
+
+    _clearCloudAccountState();
+    try {
+      if (_profilePhotoStore != null || profilePhotoPath != null) {
+        await profilePhotoStore.clear(user.uid);
+      }
+    } catch (_) {}
+    try {
+      await firestoreService.firestore.clearPersistence();
+    } catch (_) {}
+
+    try {
+      await _signOutGoogleProviderIfNeeded(user);
+      await auth?.signOut();
+    } catch (_) {}
+
+    _restoreDemoState();
+    isDemoMode = true;
+    deletionVerificationId = null;
+    deletionResendToken = null;
+    deletionSuccessMessage =
+        'Your account and personal data have been permanently deleted.';
+    _navigationStack.clear();
+    page = 'splash';
+    return true;
   }
 
   void resetDemoData() {

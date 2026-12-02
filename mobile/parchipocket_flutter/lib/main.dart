@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +22,16 @@ import 'features/street_vendor/presentation/vendor_screens.dart';
 import 'shared/theme/theme.dart';
 import 'shared/widgets/ui.dart';
 
+const bool kUseFirebaseEmulator = bool.fromEnvironment(
+  'PP_USE_FIREBASE_EMULATOR',
+);
+
+@visibleForTesting
+bool shouldUseFirebaseEmulator({
+  required bool debugMode,
+  required bool flagEnabled,
+}) => debugMode && flagEnabled;
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SharedPreferences? prefs;
@@ -29,6 +41,13 @@ Future<void> main() async {
     debugPrint('Could not initialize SharedPreferences: $e');
   }
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  if (shouldUseFirebaseEmulator(
+    debugMode: kDebugMode,
+    flagEnabled: kUseFirebaseEmulator,
+  )) {
+    FirebaseFirestore.instance.useFirestoreEmulator('10.0.2.2', 8088);
+    await FirebaseAuth.instance.useAuthEmulator('10.0.2.2', 9099);
+  }
   final appCheckProviders = appCheckProvidersFor(debugMode: kDebugMode);
   await activateAppCheckSafely(
     activate:
@@ -82,7 +101,7 @@ class _ParchiPocketAppState extends State<ParchiPocketApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     if (widget.updateManager == null) updateManager.dispose();
-    state.dispose();
+    if (widget.appState == null) state.dispose();
     super.dispose();
   }
 
@@ -172,15 +191,23 @@ class _ParchiPocketAppState extends State<ParchiPocketApp>
           theme: buildPpTheme(),
           darkTheme: buildPpDarkTheme(),
           themeMode: state.themeMode,
-          home: AppBackNavigationHandler(
-            state: state,
-            child: AppUpdatePromptHost(
-              manager: updateManager,
-              navigationReady:
-                  state.page != 'splash' && state.page != 'authLoading',
-              onOpenUpdates: () => state.go('appUpdates'),
-              child: _screenForCurrentPage(),
-            ),
+          home: AnimatedBuilder(
+            animation: updateManager,
+            builder:
+                (context, _) => AppBackNavigationHandler(
+                  state: state,
+                  blockBack:
+                      state.page == 'appUpdates' &&
+                      updateManager.isMandatoryUpdate,
+                  child: AppUpdatePromptHost(
+                    manager: updateManager,
+                    navigationReady:
+                        state.page != 'splash' && state.page != 'authLoading',
+                    isOnUpdateScreen: state.page == 'appUpdates',
+                    onOpenUpdates: () => state.go('appUpdates'),
+                    child: _screenForCurrentPage(),
+                  ),
+                ),
           ),
         ),
   );

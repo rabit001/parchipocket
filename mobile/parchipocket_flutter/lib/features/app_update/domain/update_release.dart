@@ -110,3 +110,104 @@ bool shouldOfferUpdate({
     release.packageName == updatePackageName &&
     release.channel == UpdateChannel.beta &&
     release.versionCode > installedVersionCode;
+
+final RegExp _semverPattern = RegExp(r'^\d+\.\d+\.\d+$');
+
+bool isValidSemver(String version) => _semverPattern.hasMatch(version);
+
+int compareSemver(String a, String b) {
+  if (!isValidSemver(a) || !isValidSemver(b)) {
+    throw const FormatException('Invalid semantic version.');
+  }
+  final aParts = a.split('.').map(int.parse).toList();
+  final bParts = b.split('.').map(int.parse).toList();
+  for (var i = 0; i < 3; i++) {
+    if (aParts[i] != bParts[i]) {
+      return aParts[i].compareTo(bParts[i]);
+    }
+  }
+  return 0;
+}
+
+class UpdatePolicy {
+  const UpdatePolicy({
+    required this.latestVersion,
+    required this.minimumSupportedVersion,
+    required this.forceUpdate,
+    required this.releaseNotes,
+    this.releasePageUrl,
+  });
+
+  final String latestVersion;
+  final String minimumSupportedVersion;
+  final bool forceUpdate;
+  final String releaseNotes;
+  final Uri? releasePageUrl;
+
+  factory UpdatePolicy.fromMap(Map<String, Object?> map) {
+    final latest = map['latestVersion'];
+    final minimum = map['minimumSupportedVersion'];
+    final force = map['forceUpdate'];
+    final notes = map['releaseNotes'];
+    final pageUrlRaw = map['releasePageUrl'];
+
+    if (latest is! String ||
+        !isValidSemver(latest) ||
+        minimum is! String ||
+        !isValidSemver(minimum) ||
+        force is! bool ||
+        notes is! String) {
+      throw const FormatException('Invalid update policy fields.');
+    }
+    if (compareSemver(minimum, latest) > 0) {
+      throw const FormatException(
+        'minimumSupportedVersion cannot exceed latestVersion.',
+      );
+    }
+
+    Uri? releasePageUrl;
+    if (pageUrlRaw != null) {
+      if (pageUrlRaw is! String) {
+        throw const FormatException('Invalid releasePageUrl.');
+      }
+      if (pageUrlRaw.trim().isNotEmpty) {
+        final parsed = Uri.tryParse(pageUrlRaw.trim());
+        if (parsed == null || parsed.scheme != 'https' || parsed.host.isEmpty) {
+          throw const FormatException('releasePageUrl must be HTTPS.');
+        }
+        releasePageUrl = parsed;
+      }
+    }
+
+    return UpdatePolicy(
+      latestVersion: latest,
+      minimumSupportedVersion: minimum,
+      forceUpdate: force,
+      releaseNotes: notes,
+      releasePageUrl: releasePageUrl,
+    );
+  }
+
+  Map<String, Object?> toMap() => <String, Object?>{
+    'latestVersion': latestVersion,
+    'minimumSupportedVersion': minimumSupportedVersion,
+    'forceUpdate': forceUpdate,
+    'releaseNotes': releaseNotes,
+    if (releasePageUrl != null) 'releasePageUrl': releasePageUrl.toString(),
+  };
+
+  bool isMandatoryFor(String installedVersionName) {
+    if (!isValidSemver(installedVersionName)) return false;
+    if (compareSemver(installedVersionName, minimumSupportedVersion) < 0) {
+      return true;
+    }
+    return forceUpdate &&
+        compareSemver(installedVersionName, latestVersion) < 0;
+  }
+
+  bool isUpdateAvailableFor(String installedVersionName) {
+    if (!isValidSemver(installedVersionName)) return false;
+    return compareSemver(installedVersionName, latestVersion) < 0 ||
+        isMandatoryFor(installedVersionName);
+  }
+}

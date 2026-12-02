@@ -15,22 +15,29 @@ class _DateChoiceChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final selectedBg = isDark ? const Color(0xFF1D2821) : PpColors.soft;
-    final selectedBorder = isDark ? PpColors.forestLight : PpColors.forest;
-    final unselectedBorder = isDark ? const Color(0xFF2C392F) : PpColors.border;
+    final tokens = PpThemeColors.of(context);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(PpRadii.sm),
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 4),
+        child: AnimatedContainer(
+          duration:
+              disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
+          curve: Curves.easeOut,
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(
+            vertical: PpSpacing.s8,
+            horizontal: PpSpacing.s4,
+          ),
           decoration: BoxDecoration(
-            color: selected ? selectedBg : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
+            color: selected ? tokens.soft : Colors.transparent,
+            borderRadius: BorderRadius.circular(PpRadii.sm),
             border: Border.all(
-              color: selected ? selectedBorder : unselectedBorder,
+              color: selected ? tokens.accentText : tokens.border,
               width: selected ? 1.4 : 1,
             ),
           ),
@@ -38,10 +45,12 @@ class _DateChoiceChip extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: <Widget>[
               if (icon != null) ...<Widget>[
-                Icon(icon,
-                    size: 13,
-                    color: selected ? PpColors.forest : PpColors.secondary),
-                const SizedBox(width: 4),
+                Icon(
+                  icon,
+                  size: 14,
+                  color: selected ? tokens.accentText : tokens.secondary,
+                ),
+                const SizedBox(width: PpSpacing.s4),
               ],
               Flexible(
                 child: Text(
@@ -51,7 +60,7 @@ class _DateChoiceChip extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    color: selected ? PpColors.forest : PpColors.secondary,
+                    color: selected ? tokens.accentText : tokens.secondary,
                   ),
                 ),
               ),
@@ -89,9 +98,10 @@ class _ExpenseDateSelector extends StatelessWidget {
       if (!enabled) return;
       final DateTime firstDate;
       if (allowOlderThanOneYear) {
-        final minYear = selectedDate.year < now.year - 10
-            ? selectedDate.year - 1
-            : now.year - 10;
+        final minYear =
+            selectedDate.year < now.year - 10
+                ? selectedDate.year - 1
+                : now.year - 10;
         firstDate = DateTime(minYear, 1, 1);
       } else {
         firstDate = DateTime(now.year - 1, now.month, now.day);
@@ -140,39 +150,61 @@ class _ExpenseDateSelector extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(Icons.calendar_today_outlined,
-                  size: 16,
-                  color: isDark ? PpColors.forestLight : PpColors.forest),
+              Icon(
+                Icons.calendar_today_outlined,
+                size: 16,
+                color: PpThemeColors.of(context).accentText,
+              ),
               const SizedBox(width: 8),
-              Text(
-                'Expense date',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: textFg,
+              Expanded(
+                child: Text(
+                  'Expense date',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: textFg,
+                  ),
                 ),
               ),
-              const Spacer(),
-              InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: enabled ? pickCustomDate : null,
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  child: Row(
-                    children: <Widget>[
-                      Text(
-                        formattedText,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: PpColors.forest,
+              Flexible(
+                child: Semantics(
+                  button: true,
+                  label: 'Pick custom date',
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(PpRadii.sm),
+                    onTap: enabled ? pickCustomDate : null,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: 44),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: PpSpacing.s8,
+                          vertical: PpSpacing.s8,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                formattedText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: PpThemeColors.of(context).accentText,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: PpSpacing.s4),
+                            Icon(
+                              Icons.edit_calendar_outlined,
+                              size: 14,
+                              color: PpThemeColors.of(context).accentText,
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.edit_calendar_outlined,
-                          size: 14, color: PpColors.forest),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -221,12 +253,13 @@ class _HouseholdExpensesScreenState extends State<HouseholdExpensesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final allEntries = widget.state.householdExpenses.toList()
-      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final allEntries =
+        widget.state.householdExpenses.toList()
+          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final activeEntries = allEntries.where((e) => !e.isVoided).toList();
     final visibleEntries = _showVoided ? allEntries : activeEntries;
-    final total =
-        activeEntries.fold<double>(0, (sum, entry) => sum + entry.amount);
+    final monthlyEntries = widget.state.monthlyHouseholdExpenses;
+    final monthlyTotal = widget.state.spentThisMonth;
     final voidedCount = allEntries.where((e) => e.isVoided).length;
 
     return PpScaffold(
@@ -238,99 +271,103 @@ class _HouseholdExpensesScreenState extends State<HouseholdExpensesScreen> {
       body: RefreshIndicator(
         onRefresh: () => widget.state.refreshHouseholdExpenses(),
         child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            children: <Widget>[
-              PpMetricCard(
-                label: 'Recorded household spending',
-                value: money(total),
-                subtitle:
-                    '${activeEntries.length} purchase entries${_showVoided && voidedCount > 0 ? ' · $voidedCount voided' : ''}',
-              ),
-              const SizedBox(height: 14),
-              PpPrimaryButton('Add a purchase',
-                  icon: Icons.add_rounded,
-                  onPressed: () => widget.state.go('householdExpenseEntry')),
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  Expanded(
-                    child: Builder(
-                      builder: (ctx) {
-                        final isDark =
-                            Theme.of(ctx).brightness == Brightness.dark;
-                        return Text(
-                          'All entries',
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w800,
-                            color:
-                                isDark ? const Color(0xFFE8EDE9) : PpColors.ink,
-                          ),
-                        );
-                      },
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: <Widget>[
+            PpMetricCard(
+              label: 'Spent this month',
+              value: money(monthlyTotal),
+              subtitle:
+                  '${monthlyEntries.length} purchase entries this month${_showVoided && voidedCount > 0 ? ' · $voidedCount voided in view' : ''}',
+            ),
+            const SizedBox(height: 14),
+            PpPrimaryButton(
+              'Add a purchase',
+              icon: Icons.add_rounded,
+              onPressed: () => widget.state.go('householdExpenseEntry'),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: <Widget>[
+                Expanded(
+                  child: Builder(
+                    builder: (ctx) {
+                      final isDark =
+                          Theme.of(ctx).brightness == Brightness.dark;
+                      return Text(
+                        'All entries',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w800,
+                          color:
+                              isDark ? const Color(0xFFE8EDE9) : PpColors.ink,
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                FilterChip(
+                  label: Text(
+                    _showVoided ? 'Showing voided' : 'Show voided entries',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight:
+                          _showVoided ? FontWeight.w700 : FontWeight.w500,
+                      color:
+                          _showVoided
+                              ? PpThemeColors.of(context).accentText
+                              : PpThemeColors.of(context).secondary,
                     ),
                   ),
-                  FilterChip(
-                    label: Text(
-                      _showVoided ? 'Showing voided' : 'Show voided entries',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight:
-                            _showVoided ? FontWeight.w700 : FontWeight.w500,
-                        color:
-                            _showVoided ? PpColors.forest : PpColors.secondary,
+                  selected: _showVoided,
+                  onSelected: (val) => setState(() => _showVoided = val),
+                  selectedColor: PpThemeColors.of(context).soft,
+                  checkmarkColor: PpThemeColors.of(context).accentText,
+                ),
+              ],
+            ),
+            const SizedBox(height: 7),
+            if (visibleEntries.isEmpty)
+              PpEmptyState(
+                icon: Icons.receipt_long_outlined,
+                title: 'Your daily log is empty',
+                message:
+                    _showVoided
+                        ? 'No voided purchases found in your log.'
+                        : 'Your saved purchases will appear here.',
+                actionLabel: _showVoided ? null : 'Add a purchase',
+                onAction:
+                    _showVoided
+                        ? null
+                        : () => widget.state.go('householdExpenseEntry'),
+              )
+            else
+              for (final entry in visibleEntries)
+                PpTransactionTile(
+                  title: entry.title,
+                  subtitle:
+                      '${entry.category} · ${formatShortDate(entry.effectiveDate)} · ${entry.source == 'voice' ? 'Voice' : 'Manual'}${entry.history.isNotEmpty ? ' · Edited' : ''}${entry.isVoided ? ' · Voided' : ''}',
+                  trailing: money(entry.amount),
+                  icon:
+                      entry.isVoided
+                          ? Icons.block_rounded
+                          : Icons.shopping_bag_outlined,
+                  onTap:
+                      () => showDialog<void>(
+                        context: context,
+                        builder:
+                            (dialogContext) => HouseholdExpenseDetailDialog(
+                              state: widget.state,
+                              expense: entry,
+                            ),
                       ),
-                    ),
-                    selected: _showVoided,
-                    onSelected: (val) => setState(() => _showVoided = val),
-                    selectedColor:
-                        Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF243026)
-                            : PpColors.soft,
-                    checkmarkColor:
-                        Theme.of(context).brightness == Brightness.dark
-                            ? PpColors.forestLight
-                            : PpColors.forest,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 7),
-              if (visibleEntries.isEmpty)
-                PpEmptyState(
-                  icon: Icons.receipt_long_outlined,
-                  title: 'Your daily log is empty',
-                  message: _showVoided
-                      ? 'No voided purchases found in your log.'
-                      : 'Your saved purchases will appear here.',
-                  actionLabel: _showVoided ? null : 'Add a purchase',
-                  onAction: _showVoided
-                      ? null
-                      : () => widget.state.go('householdExpenseEntry'),
-                )
-              else
-                for (final entry in visibleEntries)
-                  PpTransactionTile(
-                    title: entry.title,
-                    subtitle:
-                        '${entry.category} · ${formatShortDate(entry.effectiveDate)} · ${entry.source == 'voice' ? 'Voice' : 'Manual'}${entry.history.isNotEmpty ? ' · Edited' : ''}${entry.isVoided ? ' · Voided' : ''}',
-                    trailing: money(entry.amount),
-                    icon: entry.isVoided
-                        ? Icons.block_rounded
-                        : Icons.shopping_bag_outlined,
-                    onTap: () => showDialog<void>(
-                      context: context,
-                      builder: (dialogContext) => HouseholdExpenseDetailDialog(
-                        state: widget.state,
-                        expense: entry,
-                      ),
-                    ),
-                  ),
-              if (widget.state.hasMoreHouseholdExpenses) ...<Widget>[
-                const SizedBox(height: 12),
-                Center(
-                  child: widget.state.isLoadingMoreHouseholdExpenses
-                      ? const Padding(
+                ),
+            if (widget.state.hasMoreHouseholdExpenses) ...<Widget>[
+              const SizedBox(height: 12),
+              Center(
+                child:
+                    widget.state.isLoadingMoreHouseholdExpenses
+                        ? const Padding(
                           padding: EdgeInsets.all(12),
                           child: SizedBox(
                             width: 22,
@@ -338,15 +375,16 @@ class _HouseholdExpensesScreenState extends State<HouseholdExpensesScreen> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                         )
-                      : TextButton.icon(
-                          onPressed: () =>
-                              widget.state.loadMoreHouseholdExpenses(),
+                        : TextButton.icon(
+                          onPressed:
+                              () => widget.state.loadMoreHouseholdExpenses(),
                           icon: const Icon(Icons.expand_more, size: 18),
                           label: const Text('Load older purchases'),
                         ),
-                ),
-              ],
-            ]),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }
@@ -390,17 +428,18 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: PpColors.errorSoft,
+                color: PpThemeColors.of(context).errorSoft,
                 borderRadius: BorderRadius.circular(6),
-                border:
-                    Border.all(color: PpColors.error.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: PpThemeColors.of(context).error.withValues(alpha: 0.3),
+                ),
               ),
-              child: const Text(
+              child: Text(
                 'VOIDED',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w800,
-                  color: PpColors.error,
+                  color: PpThemeColors.of(context).error,
                   letterSpacing: 0.5,
                 ),
               ),
@@ -409,16 +448,16 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(
-                color: PpColors.soft,
+                color: PpThemeColors.of(context).soft,
                 borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: PpColors.border),
+                border: Border.all(color: PpThemeColors.of(context).border),
               ),
               child: Text(
                 'Edited (${expense.history.length})',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
-                  color: PpColors.forest,
+                  color: PpThemeColors.of(context).accentText,
                 ),
               ),
             ),
@@ -436,27 +475,33 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: PpColors.errorSoft,
+                    color: PpThemeColors.of(context).errorSoft,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
-                        color: PpColors.error.withValues(alpha: 0.2)),
+                      color: PpThemeColors.of(
+                        context,
+                      ).error.withValues(alpha: 0.2),
+                    ),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
                       Row(
                         children: <Widget>[
-                          const Icon(Icons.block_rounded,
-                              size: 15, color: PpColors.error),
+                          Icon(
+                            Icons.block_rounded,
+                            size: 15,
+                            color: PpThemeColors.of(context).error,
+                          ),
                           const SizedBox(width: 6),
                           Text(
                             expense.voidedAt != null
                                 ? 'Voided on ${formatDateTime(expense.voidedAt!)}'
                                 : 'Voided entry',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
-                              color: PpColors.error,
+                              color: PpThemeColors.of(context).error,
                             ),
                           ),
                         ],
@@ -466,9 +511,9 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           'Reason: ${expense.voidReason}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
-                            color: PpColors.error,
+                            color: PpThemeColors.of(context).error,
                           ),
                         ),
                       ],
@@ -482,7 +527,9 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
               _buildDetailRow('Category', expense.category),
               const SizedBox(height: 8),
               _buildDetailRow(
-                  'Expense Date', formatExpenseDate(expense.effectiveDate)),
+                'Expense Date',
+                formatExpenseDate(expense.effectiveDate),
+              ),
               const SizedBox(height: 8),
               _buildDetailRow('Recorded On', formatDateTime(expense.createdAt)),
               const SizedBox(height: 8),
@@ -493,7 +540,9 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
               if (expense.updatedAt != null) ...<Widget>[
                 const SizedBox(height: 8),
                 _buildDetailRow(
-                    'Last Edited', formatDateTime(expense.updatedAt!)),
+                  'Last Edited',
+                  formatDateTime(expense.updatedAt!),
+                ),
               ],
               if (expense.history.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 14),
@@ -501,18 +550,15 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
                 const SizedBox(height: 10),
                 Text(
                   'Correction History (${expense.history.length})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w800,
-                    color: PpColors.ink,
+                    color: PpThemeColors.of(context).ink,
                   ),
                 ),
                 const SizedBox(height: 6),
                 for (var i = 0; i < expense.history.length; i++) ...<Widget>[
-                  _buildHistoryItem(
-                    index: i + 1,
-                    snapshot: expense.history[i],
-                  ),
+                  _buildHistoryItem(index: i + 1, snapshot: expense.history[i]),
                   if (i < expense.history.length - 1) const SizedBox(height: 6),
                 ],
               ],
@@ -527,17 +573,24 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
         ),
         if (!expense.isVoided) ...<Widget>[
           TextButton.icon(
-            icon: const Icon(Icons.delete_outline_rounded,
-                size: 16, color: PpColors.error),
-            label: const Text('Void', style: TextStyle(color: PpColors.error)),
+            icon: Icon(
+              Icons.delete_outline_rounded,
+              size: 16,
+              color: PpThemeColors.of(context).error,
+            ),
+            label: Text(
+              'Void',
+              style: TextStyle(color: PpThemeColors.of(context).error),
+            ),
             onPressed: () async {
               Navigator.of(context).pop();
               await showDialog<bool>(
                 context: context,
-                builder: (ctx) => VoidExpenseConfirmationDialog(
-                  state: state,
-                  expense: expense,
-                ),
+                builder:
+                    (ctx) => VoidExpenseConfirmationDialog(
+                      state: state,
+                      expense: expense,
+                    ),
               );
             },
           ),
@@ -548,10 +601,11 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
               Navigator.of(context).pop();
               await showDialog<bool>(
                 context: context,
-                builder: (ctx) => EditHouseholdExpenseDialog(
-                  state: state,
-                  expense: expense,
-                ),
+                builder:
+                    (ctx) => EditHouseholdExpenseDialog(
+                      state: state,
+                      expense: expense,
+                    ),
               );
             },
           ),
@@ -564,26 +618,36 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: <Widget>[
-        Text(
-          label,
-          style: const TextStyle(fontSize: 12, color: PpColors.secondary),
+        Flexible(
+          child: Builder(
+            builder:
+                (ctx) => Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: PpThemeColors.of(ctx).secondary,
+                  ),
+                ),
+          ),
         ),
-        Builder(
-          builder: (ctx) {
-            final isDark = Theme.of(ctx).brightness == Brightness.dark;
-            final regularColor =
-                isDark ? const Color(0xFFE8EDE9) : PpColors.ink;
-            return Text(
-              value,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-                color: bold
-                    ? (isDark ? PpColors.forestLight : PpColors.forest)
-                    : regularColor,
-              ),
-            );
-          },
+        const SizedBox(width: PpSpacing.s8),
+        Expanded(
+          child: Builder(
+            builder: (ctx) {
+              final isDark = Theme.of(ctx).brightness == Brightness.dark;
+              final regularColor =
+                  isDark ? const Color(0xFFE8EDE9) : PpColors.ink;
+              return Text(
+                value,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                  color: bold ? PpThemeColors.of(ctx).accentText : regularColor,
+                ),
+              );
+            },
+          ),
         ),
       ],
     );
@@ -593,12 +657,14 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
     required int index,
     required ExpenseCorrectionSnapshot snapshot,
   }) {
-    final dateStr = snapshot.expenseDate != null
-        ? formatShortDate(snapshot.expenseDate!)
-        : 'Original date';
-    final modStr = snapshot.modifiedAt != null
-        ? formatDateTime(snapshot.modifiedAt!)
-        : 'Prior version';
+    final dateStr =
+        snapshot.expenseDate != null
+            ? formatShortDate(snapshot.expenseDate!)
+            : 'Original date';
+    final modStr =
+        snapshot.modifiedAt != null
+            ? formatDateTime(snapshot.modifiedAt!)
+            : 'Prior version';
     return Builder(
       builder: (ctx) {
         final isDark = Theme.of(ctx).brightness == Brightness.dark;
@@ -613,21 +679,25 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
             children: <Widget>[
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(
-                    'Version $index: ${snapshot.title}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: isDark ? const Color(0xFFE8EDE9) : PpColors.ink,
+                  Expanded(
+                    child: Text(
+                      'Version $index: ${snapshot.title}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: isDark ? const Color(0xFFE8EDE9) : PpColors.ink,
+                      ),
                     ),
                   ),
+                  const SizedBox(width: PpSpacing.s8),
                   Text(
                     money(snapshot.amount),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w800,
-                      color: PpColors.forest,
+                      color: PpThemeColors.of(ctx).accentText,
                     ),
                   ),
                 ],
@@ -635,7 +705,10 @@ class HouseholdExpenseDetailDialog extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 '${snapshot.category} · $dateStr · $modStr',
-                style: const TextStyle(fontSize: 10, color: PpColors.secondary),
+                style: TextStyle(
+                  fontSize: 10,
+                  color: PpThemeColors.of(ctx).secondary,
+                ),
               ),
             ],
           ),
@@ -675,15 +748,16 @@ class _EditHouseholdExpenseDialogState
     super.initState();
     _title = TextEditingController(text: widget.expense.title);
     _amount = TextEditingController(
-      text: widget.expense.amount
-          .toStringAsFixed(widget.expense.amount % 1 == 0 ? 0 : 2),
+      text: widget.expense.amount.toStringAsFixed(
+        widget.expense.amount % 1 == 0 ? 0 : 2,
+      ),
     );
     final rawCategory = widget.expense.category.trim();
     if (rawCategory.isNotEmpty &&
         !kHouseholdExpenseCategories.contains(rawCategory)) {
       _availableCategories = <String>[
         rawCategory,
-        ...kHouseholdExpenseCategories
+        ...kHouseholdExpenseCategories,
       ];
       _category = rawCategory;
     } else {
@@ -729,8 +803,10 @@ class _EditHouseholdExpenseDialogState
         !amount.isFinite ||
         amount <= 0 ||
         amount > 10000000) {
-      setState(() =>
-          _error = 'Enter a valid amount greater than ₹0 up to ₹1,00,00,000.');
+      setState(
+        () =>
+            _error = 'Enter a valid amount greater than ₹0 up to ₹1,00,00,000.',
+      );
       return;
     }
 
@@ -752,7 +828,8 @@ class _EditHouseholdExpenseDialogState
         Navigator.of(context).pop(true);
       } else {
         setState(() {
-          _error = widget.state.cloudError ??
+          _error =
+              widget.state.cloudError ??
               'The expense could not be updated. Please retry.';
           _isSaving = false;
         });
@@ -760,7 +837,8 @@ class _EditHouseholdExpenseDialogState
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = widget.state.cloudError ??
+          _error =
+              widget.state.cloudError ??
               e
                   .toString()
                   .replaceAll('Exception: ', '')
@@ -813,53 +891,48 @@ class _EditHouseholdExpenseDialogState
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Expanded(
-                    child: TextField(
-                      controller: _amount,
-                      textInputAction: TextInputAction.done,
-                      enabled: !_isSaving,
-                      onChanged: (_) => setState(() => _error = null),
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Amount (₹)',
-                        prefixIcon: Icon(Icons.currency_rupee_rounded),
-                        hintText: 'e.g. 250',
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: DropdownButtonFormField<String>(
-                      initialValue: _category,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Category',
-                        prefixIcon: Icon(Icons.category_outlined),
-                      ),
-                      items: _availableCategories
-                          .map((value) => DropdownMenuItem<String>(
-                                value: value,
-                                child: Text(value,
-                                    overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: _isSaving
-                          ? null
-                          : (value) {
-                              if (value != null) {
-                                setState(() {
-                                  _category = value;
-                                  _error = null;
-                                });
-                              }
-                            },
-                    ),
-                  ),
-                ],
+              TextField(
+                controller: _amount,
+                textInputAction: TextInputAction.done,
+                enabled: !_isSaving,
+                onChanged: (_) => setState(() => _error = null),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: const InputDecoration(
+                  labelText: 'Amount (₹)',
+                  prefixIcon: Icon(Icons.currency_rupee_rounded),
+                  hintText: 'e.g. 250',
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: _category,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Category',
+                  prefixIcon: Icon(Icons.category_outlined),
+                ),
+                items:
+                    _availableCategories
+                        .map(
+                          (value) => DropdownMenuItem<String>(
+                            value: value,
+                            child: Text(value, overflow: TextOverflow.ellipsis),
+                          ),
+                        )
+                        .toList(),
+                onChanged:
+                    _isSaving
+                        ? null
+                        : (value) {
+                          if (value != null) {
+                            setState(() {
+                              _category = value;
+                              _error = null;
+                            });
+                          }
+                        },
               ),
               const SizedBox(height: 12),
               _ExpenseDateSelector(
@@ -878,19 +951,22 @@ class _EditHouseholdExpenseDialogState
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: PpColors.errorSoft,
+                    color: PpThemeColors.of(context).errorSoft,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: <Widget>[
-                      const Icon(Icons.error_outline,
-                          size: 16, color: PpColors.error),
+                      Icon(
+                        Icons.error_outline,
+                        size: 16,
+                        color: PpThemeColors.of(context).error,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           _error!,
-                          style: const TextStyle(
-                            color: PpColors.error,
+                          style: TextStyle(
+                            color: PpThemeColors.of(context).error,
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
@@ -968,7 +1044,8 @@ class _VoidExpenseConfirmationDialogState
         Navigator.of(context).pop(true);
       } else {
         setState(() {
-          _error = widget.state.cloudError ??
+          _error =
+              widget.state.cloudError ??
               'The expense could not be voided. Please retry.';
           _isVoiding = false;
         });
@@ -976,7 +1053,8 @@ class _VoidExpenseConfirmationDialogState
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = widget.state.cloudError ??
+          _error =
+              widget.state.cloudError ??
               e
                   .toString()
                   .replaceAll('Exception: ', '')
@@ -1024,9 +1102,9 @@ class _VoidExpenseConfirmationDialogState
                       color: isDark ? const Color(0xFF1A221C) : PpColors.soft,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(
-                          color: isDark
-                              ? const Color(0xFF2C392F)
-                              : PpColors.border),
+                        color:
+                            isDark ? const Color(0xFF2C392F) : PpColors.border,
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1043,10 +1121,10 @@ class _VoidExpenseConfirmationDialogState
                         const SizedBox(height: 4),
                         Text(
                           '${widget.expense.category} · ${money(widget.expense.amount)} · ${formatShortDate(widget.expense.effectiveDate)}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: PpColors.forest,
+                            color: PpThemeColors.of(ctx).accentText,
                           ),
                         ),
                       ],
@@ -1058,37 +1136,43 @@ class _VoidExpenseConfirmationDialogState
               Container(
                 padding: const EdgeInsets.all(11),
                 decoration: BoxDecoration(
-                  color: PpColors.errorSoft,
+                  color: PpThemeColors.of(context).errorSoft,
                   borderRadius: BorderRadius.circular(10),
-                  border:
-                      Border.all(color: PpColors.error.withValues(alpha: 0.25)),
+                  border: Border.all(
+                    color: PpThemeColors.of(
+                      context,
+                    ).error.withValues(alpha: 0.25),
+                  ),
                 ),
-                child: const Column(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Row(
                       children: <Widget>[
-                        Icon(Icons.warning_amber_rounded,
-                            size: 16, color: PpColors.error),
-                        SizedBox(width: 6),
+                        Icon(
+                          Icons.warning_amber_rounded,
+                          size: 16,
+                          color: PpThemeColors.of(context).error,
+                        ),
+                        const SizedBox(width: 6),
                         Text(
                           'Important audit information',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
-                            color: PpColors.error,
+                            color: PpThemeColors.of(context).error,
                           ),
                         ),
                       ],
                     ),
-                    SizedBox(height: 6),
+                    const SizedBox(height: 6),
                     Text(
                       '• This expense will be excluded from Dashboard and Insights totals.\n'
                       '• The original document remains preserved for audit purposes.\n'
                       '• Voiding cannot be reversed through the app.',
                       style: TextStyle(
                         fontSize: 11,
-                        color: PpColors.error,
+                        color: PpThemeColors.of(context).error,
                         height: 1.4,
                       ),
                     ),
@@ -1111,19 +1195,22 @@ class _VoidExpenseConfirmationDialogState
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: PpColors.errorSoft,
+                    color: PpThemeColors.of(context).errorSoft,
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     children: <Widget>[
-                      const Icon(Icons.error_outline,
-                          size: 16, color: PpColors.error),
+                      Icon(
+                        Icons.error_outline,
+                        size: 16,
+                        color: PpThemeColors.of(context).error,
+                      ),
                       const SizedBox(width: 6),
                       Expanded(
                         child: Text(
                           _error!,
-                          style: const TextStyle(
-                            color: PpColors.error,
+                          style: TextStyle(
+                            color: PpThemeColors.of(context).error,
                             fontSize: 11,
                             fontWeight: FontWeight.w600,
                           ),
@@ -1172,7 +1259,8 @@ class HouseholdExpenseEntryScreen extends StatefulWidget {
 }
 
 class _HouseholdExpenseEntryScreenState
-    extends State<HouseholdExpenseEntryScreen> with WidgetsBindingObserver {
+    extends State<HouseholdExpenseEntryScreen>
+    with WidgetsBindingObserver {
   static const List<String> _categories = kHouseholdExpenseCategories;
   static const Duration _speechStartupTimeout = Duration(seconds: 8);
   static const Duration _speechCleanupTimeout = Duration(seconds: 8);
@@ -1281,9 +1369,10 @@ class _HouseholdExpenseEntryScreenState
         _speechAvailable = available;
         _localeId = localeId;
         if (!available) {
-          _error = !hasPerm
-              ? 'Microphone permission is required for voice entry. Enable microphone access in settings or switch to manual entry.'
-              : 'Speech recognition is unavailable on this device. You can still type the entry.';
+          _error =
+              !hasPerm
+                  ? 'Microphone permission is required for voice entry. Enable microphone access in settings or switch to manual entry.'
+                  : 'Speech recognition is unavailable on this device. You can still type the entry.';
         } else {
           _error = null;
         }
@@ -1293,9 +1382,10 @@ class _HouseholdExpenseEntryScreenState
       if (mounted && !_disposingSpeech) {
         setState(() {
           _speechAvailable = _speechReady;
-          _error = _speechReady
-              ? 'Speech recognition is initialized, but device details could not be loaded: $error. You can type the entry or retry voice entry.'
-              : 'Could not initialize speech recognition: $error. You can still type the entry.';
+          _error =
+              _speechReady
+                  ? 'Speech recognition is initialized, but device details could not be loaded: $error. You can type the entry or retry voice entry.'
+                  : 'Could not initialize speech recognition: $error. You can still type the entry.';
         });
       }
       return _speechReady;
@@ -1317,8 +1407,9 @@ class _HouseholdExpenseEntryScreenState
       _voiceDraftReviewed = false;
       _title.text = parsed.title == 'Purchase' ? heard : parsed.title;
       if (parsed.amount != null) {
-        _amount.text =
-            parsed.amount!.toStringAsFixed(parsed.amount! % 1 == 0 ? 0 : 2);
+        _amount.text = parsed.amount!.toStringAsFixed(
+          parsed.amount! % 1 == 0 ? 0 : 2,
+        );
         _error = null;
       } else {
         _amount.clear();
@@ -1359,12 +1450,14 @@ class _HouseholdExpenseEntryScreenState
     if (!mounted || _disposingSpeech) return;
     if (!_speechSessionLocked) {
       setState(
-          () => _error = 'Could not initialize speech recognition: $message');
+        () => _error = 'Could not initialize speech recognition: $message',
+      );
       return;
     }
     if (_initializingSpeech && !_speechListenInvoked) {
       setState(
-          () => _error = 'Could not initialize speech recognition: $message');
+        () => _error = 'Could not initialize speech recognition: $message',
+      );
       return;
     }
     _beginSpeechCleanup('Voice recognition error: $message');
@@ -1414,7 +1507,8 @@ class _HouseholdExpenseEntryScreenState
       if (!mounted || _disposingSpeech || !_speechSessionLocked) return;
       setState(() {
         _speechCleanupBlocked = true;
-        _error = 'Voice recognition is unavailable until the app is fully '
+        _error =
+            'Voice recognition is unavailable until the app is fully '
             'restarted because native cleanup was not confirmed. You can '
             'still switch to manual entry.';
       });
@@ -1471,9 +1565,11 @@ class _HouseholdExpenseEntryScreenState
         hasPerm = await _speech.hasPermission;
       } catch (_) {}
       if (mounted && !_disposingSpeech && sessionId == _speechSessionId) {
-        _beginSpeechCleanup(!hasPerm
-            ? 'Microphone permission denied. Grant permission in app settings or switch to manual entry.'
-            : 'Could not start the microphone. Check its permission and retry.');
+        _beginSpeechCleanup(
+          !hasPerm
+              ? 'Microphone permission denied. Grant permission in app settings or switch to manual entry.'
+              : 'Could not start the microphone. Check its permission and retry.',
+        );
       }
     }
   }
@@ -1495,26 +1591,34 @@ class _HouseholdExpenseEntryScreenState
       return;
     }
     _beginSpeechCleanup(
-        'Speech recognition could not start. Cancelling the pending session.');
+      'Speech recognition could not start. Cancelling the pending session.',
+    );
   }
 
   Future<void> _save() async {
     if (_isSaving) return;
     if (_isListening) {
-      setState(() =>
-          _error = 'Stop listening and review the purchase before saving.');
+      setState(
+        () => _error = 'Stop listening and review the purchase before saving.',
+      );
       return;
     }
     if (_source == 'voice' && !_voiceDraftReviewed) {
-      setState(() => _error =
-          'Review the voice transcript and purchase details before saving.');
+      setState(
+        () =>
+            _error =
+                'Review the voice transcript and purchase details before saving.',
+      );
       return;
     }
     final title = _title.text.trim();
     final amount = double.tryParse(_amount.text.trim().replaceAll(',', ''));
     if (title.isEmpty || amount == null || !amount.isFinite || amount <= 0) {
-      setState(() => _error =
-          'Enter the purchase name and a valid amount greater than ₹0.');
+      setState(
+        () =>
+            _error =
+                'Enter the purchase name and a valid amount greater than ₹0.',
+      );
       return;
     }
     setState(() {
@@ -1532,14 +1636,18 @@ class _HouseholdExpenseEntryScreenState
       if (!mounted) return;
       if (!success) {
         setState(() {
-          _error = widget.state.cloudError ??
+          _error =
+              widget.state.cloudError ??
               'The entry was not saved. Retry after checking the details.';
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _error =
-            'The entry was not saved. Check your connection and retry.');
+        setState(
+          () =>
+              _error =
+                  'The entry was not saved. Check your connection and retry.',
+        );
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -1559,47 +1667,64 @@ class _HouseholdExpenseEntryScreenState
       required IconData icon,
     }) {
       final selected = _entryMode == value;
+      final tokens = PpThemeColors.of(context);
       return Expanded(
-        child: InkWell(
-          borderRadius: BorderRadius.circular(11),
-          onTap: () {
-            if (value == 'manual' &&
-                (_speech.isListening || _startingListening)) {
-              unawaited(_cancelSpeech());
-            }
-            setState(() {
-              _entryMode = value;
-              if (value == 'manual') {
-                if (_transcript.isEmpty) _source = 'manual';
-                _isListening = false;
+        child: Semantics(
+          button: true,
+          selected: selected,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(11),
+            onTap: () {
+              if (value == 'manual' &&
+                  (_speech.isListening || _startingListening)) {
+                unawaited(_cancelSpeech());
               }
-            });
-          },
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-            decoration: BoxDecoration(
-              color: selected ? modeSelectedBg : Colors.transparent,
-              borderRadius: BorderRadius.circular(11),
-              border: selected ? Border.all(color: modeSelectedBorder) : null,
-            ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                Icon(icon,
-                    size: 16,
-                    color: selected ? PpColors.forest : PpColors.secondary),
-                const SizedBox(width: 6),
-                Flexible(
-                    child: Text(label,
+              setState(() {
+                _entryMode = value;
+                if (value == 'manual') {
+                  if (_transcript.isEmpty) _source = 'manual';
+                  _isListening = false;
+                }
+              });
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: PpSpacing.s8,
+                  vertical: PpSpacing.s8,
+                ),
+                decoration: BoxDecoration(
+                  color: selected ? modeSelectedBg : Colors.transparent,
+                  borderRadius: BorderRadius.circular(11),
+                  border:
+                      selected ? Border.all(color: modeSelectedBorder) : null,
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Icon(
+                      icon,
+                      size: 16,
+                      color: selected ? tokens.accentText : tokens.secondary,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        label,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
-                            color: selected
-                                ? PpColors.forest
-                                : PpColors.secondary))),
-              ],
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              selected ? tokens.accentText : tokens.secondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
@@ -1618,9 +1743,14 @@ class _HouseholdExpenseEntryScreenState
           Expanded(
             child: ListView(
               children: <Widget>[
-                const Text('Capture it now. Understand it later.',
-                    style: TextStyle(
-                        fontSize: 13, color: PpColors.secondary, height: 1.4)),
+                Text(
+                  'Capture it now. Understand it later.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: PpThemeColors.of(context).secondary,
+                    height: 1.4,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 Container(
                   padding: const EdgeInsets.all(4),
@@ -1628,29 +1758,34 @@ class _HouseholdExpenseEntryScreenState
                     color: isDark ? const Color(0xFF161E18) : PpColors.soft,
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Row(children: <Widget>[
-                    modeOption(
+                  child: Row(
+                    children: <Widget>[
+                      modeOption(
                         label: 'Speak',
                         value: 'voice',
-                        icon: Icons.mic_none_rounded),
-                    modeOption(
+                        icon: Icons.mic_none_rounded,
+                      ),
+                      modeOption(
                         label: 'Type manually',
                         value: 'manual',
-                        icon: Icons.edit_outlined),
-                  ]),
+                        icon: Icons.edit_outlined,
+                      ),
+                    ],
+                  ),
                 ),
                 if (_entryMode == 'voice') ...<Widget>[
                   const SizedBox(height: 14),
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF1A221C)
-                          : const Color(0xFFF0F7F0),
+                      color:
+                          isDark
+                              ? const Color(0xFF1A221C)
+                              : const Color(0xFFF0F7F0),
                       borderRadius: BorderRadius.circular(18),
                       border: Border.all(
-                          color:
-                              isDark ? const Color(0xFF2C392F) : PpColors.soft),
+                        color: isDark ? const Color(0xFF2C392F) : PpColors.soft,
+                      ),
                     ),
                     child: Column(
                       children: <Widget>[
@@ -1669,74 +1804,87 @@ class _HouseholdExpenseEntryScreenState
                             ),
                             const SizedBox(width: 13),
                             Expanded(
-                                child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Text(
-                                  _isListening
-                                      ? 'Listening…'
-                                      : _initializingSpeech
-                                          ? 'Preparing voice input'
-                                          : 'Voice input ready',
-                                  style: const TextStyle(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Text(
+                                    _isListening
+                                        ? 'Listening…'
+                                        : _initializingSpeech
+                                        ? 'Preparing voice input'
+                                        : 'Voice input ready',
+                                    style: TextStyle(
                                       fontSize: 14,
                                       fontWeight: FontWeight.w800,
-                                      color: PpColors.ink),
-                                ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  _isListening
-                                      ? 'Speak one purchase and its amount.'
-                                      : 'Tap the mic and speak naturally.',
-                                  style: const TextStyle(
+                                      color: PpThemeColors.of(context).ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _isListening
+                                        ? 'Speak one purchase and its amount.'
+                                        : 'Tap the mic and speak naturally.',
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: PpColors.secondary,
-                                      height: 1.35),
-                                ),
-                              ],
-                            )),
+                                      color:
+                                          PpThemeColors.of(context).secondary,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
-                        const Align(
+                        Align(
                           alignment: Alignment.centerLeft,
-                          child: Text('Example: “Aaj 250 rupaye ki sabzi li.”',
-                              style: TextStyle(
-                                  fontSize: 10.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: PpColors.forest)),
+                          child: Text(
+                            'Example: “Aaj 250 rupaye ki sabzi li.”',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: PpThemeColors.of(context).accentText,
+                            ),
+                          ),
                         ),
                         const SizedBox(height: 12),
                         SizedBox(
                           width: double.infinity,
                           child: ElevatedButton.icon(
-                            onPressed: _isSaving ||
-                                    _initializingSpeech ||
-                                    _startingListening
-                                ? null
-                                : _toggleListening,
-                            icon: Icon(_isListening
-                                ? Icons.stop_circle_outlined
-                                : Icons.mic_rounded),
-                            label: Text(_isListening
-                                ? 'Stop listening'
-                                : _initializingSpeech
-                                    ? 'Preparing microphone…'
-                                    : _startingListening
-                                        ? 'Starting voice entry…'
-                                        : 'Start voice entry'),
+                            onPressed:
+                                _isSaving ||
+                                        _initializingSpeech ||
+                                        _startingListening
+                                    ? null
+                                    : _toggleListening,
+                            icon: Icon(
+                              _isListening
+                                  ? Icons.stop_circle_outlined
+                                  : Icons.mic_rounded,
+                            ),
+                            label: Text(
+                              _isListening
+                                  ? 'Stop listening'
+                                  : _initializingSpeech
+                                  ? 'Preparing microphone…'
+                                  : _startingListening
+                                  ? 'Starting voice entry…'
+                                  : 'Start voice entry',
+                            ),
                           ),
                         ),
                         if (!_speechAvailable && !_initializingSpeech)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 7),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 7),
                             child: Text(
                               'Voice needs a compatible Android speech service. Manual entry is always available.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                  fontSize: 10,
-                                  color: PpColors.secondary,
-                                  height: 1.35),
+                                fontSize: 10,
+                                color: PpThemeColors.of(context).secondary,
+                                height: 1.35,
+                              ),
                             ),
                           ),
                       ],
@@ -1746,55 +1894,76 @@ class _HouseholdExpenseEntryScreenState
                 if (_transcript.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 12),
                   PpCard(
-                      child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Row(children: <Widget>[
-                        const Expanded(
-                            child: Text('VOICE TRANSCRIPT',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: Text(
+                                'VOICE TRANSCRIPT',
                                 style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w800,
-                                    color: PpColors.secondary))),
-                        TextButton(
-                          onPressed: () => setState(() {
-                            _voiceDraftReviewed = true;
-                            _entryMode = 'manual';
-                            _error = null;
-                          }),
-                          child: const Text('Review fields',
-                              style: TextStyle(fontSize: 10)),
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  color: PpThemeColors.of(context).secondary,
+                                ),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed:
+                                  () => setState(() {
+                                    _voiceDraftReviewed = true;
+                                    _entryMode = 'manual';
+                                    _error = null;
+                                  }),
+                              child: const Text(
+                                'Review fields',
+                                style: TextStyle(fontSize: 10),
+                              ),
+                            ),
+                          ],
                         ),
-                      ]),
-                      const SizedBox(height: 3),
-                      Text('“$_transcript”',
-                          style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: PpColors.ink)),
-                    ],
-                  )),
+                        const SizedBox(height: 3),
+                        Text(
+                          '“$_transcript”',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: PpThemeColors.of(context).ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
                 const SizedBox(height: 16),
-                Text('Review details',
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w800,
-                        color:
-                            isDark ? const Color(0xFFE8EDE9) : PpColors.ink)),
+                Text(
+                  'Review details',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: isDark ? const Color(0xFFE8EDE9) : PpColors.ink,
+                  ),
+                ),
                 const SizedBox(height: 4),
-                const Text('Check the item, category and amount before saving.',
-                    style: TextStyle(
-                        fontSize: 11, color: PpColors.secondary, height: 1.35)),
+                Text(
+                  'Check the item, category and amount before saving.',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: PpThemeColors.of(context).secondary,
+                    height: 1.35,
+                  ),
+                ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _title,
                   maxLength: 100,
                   textInputAction: TextInputAction.next,
-                  onChanged: (_) => setState(() {
-                    _error = null;
-                    if (_source == 'voice') _voiceDraftReviewed = true;
-                  }),
+                  onChanged:
+                      (_) => setState(() {
+                        _error = null;
+                        if (_source == 'voice') _voiceDraftReviewed = true;
+                      }),
                   textCapitalization: TextCapitalization.sentences,
                   decoration: const InputDecoration(
                     labelText: 'Item name',
@@ -1804,51 +1973,55 @@ class _HouseholdExpenseEntryScreenState
                   ),
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Expanded(
-                        child: TextField(
-                      controller: _amount,
-                      textInputAction: TextInputAction.done,
-                      onChanged: (_) => setState(() {
+                TextField(
+                  controller: _amount,
+                  textInputAction: TextInputAction.done,
+                  onChanged:
+                      (_) => setState(() {
                         _error = null;
-                        if (_source == 'voice') _voiceDraftReviewed = true;
-                      }),
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Amount (₹)',
-                        prefixIcon: Icon(Icons.currency_rupee_rounded),
-                        hintText: 'e.g. 250',
-                      ),
-                    )),
-                    const SizedBox(width: 10),
-                    Expanded(
-                        child: DropdownButtonFormField<String>(
-                      initialValue: _category,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Category',
-                        prefixIcon: Icon(Icons.category_outlined),
-                      ),
-                      items: _categories
-                          .map((value) => DropdownMenuItem<String>(
-                                value: value,
-                                child: Text(value,
-                                    overflow: TextOverflow.ellipsis),
-                              ))
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setState(() {
-                            _category = value;
-                            if (_source == 'voice') _voiceDraftReviewed = true;
-                          });
+                        if (_source == 'voice') {
+                          _voiceDraftReviewed = true;
                         }
-                      },
-                    )),
-                  ],
+                      }),
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                  ),
+                  decoration: const InputDecoration(
+                    labelText: 'Amount (₹)',
+                    prefixIcon: Icon(Icons.currency_rupee_rounded),
+                    hintText: 'e.g. 250',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _category,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                    prefixIcon: Icon(Icons.category_outlined),
+                  ),
+                  items:
+                      _categories
+                          .map(
+                            (value) => DropdownMenuItem<String>(
+                              value: value,
+                              child: Text(
+                                value,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          )
+                          .toList(),
+                  onChanged: (value) {
+                    if (value != null) {
+                      setState(() {
+                        _category = value;
+                        if (_source == 'voice') {
+                          _voiceDraftReviewed = true;
+                        }
+                      });
+                    }
+                  },
                 ),
                 const SizedBox(height: 12),
                 _ExpenseDateSelector(
@@ -1867,7 +2040,7 @@ class _HouseholdExpenseEntryScreenState
                   Container(
                     padding: const EdgeInsets.all(11),
                     decoration: BoxDecoration(
-                      color: PpColors.errorSoft,
+                      color: PpThemeColors.of(context).errorSoft,
                       borderRadius: BorderRadius.circular(11),
                     ),
                     child: Column(
@@ -1876,14 +2049,17 @@ class _HouseholdExpenseEntryScreenState
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
-                            const Icon(Icons.error_outline,
-                                size: 17, color: PpColors.error),
+                            Icon(
+                              Icons.error_outline,
+                              size: 17,
+                              color: PpThemeColors.of(context).error,
+                            ),
                             const SizedBox(width: 7),
                             Expanded(
                               child: Text(
                                 _error!,
-                                style: const TextStyle(
-                                  color: PpColors.error,
+                                style: TextStyle(
+                                  color: PpThemeColors.of(context).error,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   height: 1.35,
@@ -1898,18 +2074,23 @@ class _HouseholdExpenseEntryScreenState
                             alignment: Alignment.centerRight,
                             child: TextButton.icon(
                               style: TextButton.styleFrom(
-                                visualDensity: VisualDensity.compact,
+                                minimumSize: const Size(0, 44),
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 2),
+                                  horizontal: PpSpacing.s8,
+                                  vertical: PpSpacing.s4,
+                                ),
                               ),
-                              icon: const Icon(Icons.edit_outlined,
-                                  size: 14, color: PpColors.forest),
-                              label: const Text(
+                              icon: Icon(
+                                Icons.edit_outlined,
+                                size: 14,
+                                color: PpThemeColors.of(context).accentText,
+                              ),
+                              label: Text(
                                 'Switch to typing',
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: PpColors.forest,
+                                  color: PpThemeColors.of(context).accentText,
                                 ),
                               ),
                               onPressed: () {
@@ -1938,17 +2119,21 @@ class _HouseholdExpenseEntryScreenState
           PpPrimaryButton(
             _isSaving ? 'Saving…' : 'Save purchase',
             icon: Icons.check_rounded,
-            onPressed: _isSaving ||
-                    _isListening ||
-                    (_source == 'voice' && !_voiceDraftReviewed)
-                ? null
-                : _save,
+            onPressed:
+                _isSaving ||
+                        _isListening ||
+                        (_source == 'voice' && !_voiceDraftReviewed)
+                    ? null
+                    : _save,
           ),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Your Daily Log and Insights use saved purchases.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 10, color: PpColors.secondary),
+            style: TextStyle(
+              fontSize: 10,
+              color: PpThemeColors.of(context).secondary,
+            ),
           ),
         ],
       ),

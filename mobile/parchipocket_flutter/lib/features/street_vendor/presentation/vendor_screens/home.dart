@@ -5,12 +5,11 @@ class VendorHomeScreen extends StatelessWidget {
   final AppState state;
   @override
   Widget build(BuildContext context) {
+    unawaited(state.ensureBillsLoaded(loadAll: true));
     final isCloudAuthenticated = !state.isDemoMode && state.isAuthenticated;
     final bills =
         state.bills.where((bill) => bill.store == state.vendorName).toList();
-    final sales = bills
-        .where((bill) => !bill.isUdhaar)
-        .fold<double>(0, (sum, bill) => sum + bill.total);
+    final sales = bills.fold<double>(0, (sum, bill) => sum + bill.total);
     return PpScaffold(
         state: state,
         title: 'ParchiPocket',

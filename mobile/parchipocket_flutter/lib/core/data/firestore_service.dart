@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -35,17 +37,19 @@ class ReceiptClaimException implements Exception {
   String toString() => message;
 }
 
-class HouseholdExpensePage {
-  const HouseholdExpensePage({
+class FirestorePage<T> {
+  const FirestorePage({
     required this.items,
     this.lastDocument,
     required this.hasMore,
   });
 
-  final List<HouseholdExpense> items;
+  final List<T> items;
   final DocumentSnapshot<Map<String, dynamic>>? lastDocument;
   final bool hasMore;
 }
+
+typedef HouseholdExpensePage = FirestorePage<HouseholdExpense>;
 
 class FirestoreService {
   FirestoreService({FirebaseFirestore? firestore, FirebaseAuth? auth})
@@ -54,6 +58,110 @@ class FirestoreService {
 
   final FirebaseFirestore? _firestore;
   final FirebaseAuth? _auth;
+  bool lastOperationWasOffline = false;
+  bool isOfflineMode = false;
+
+  final Set<String> _pendingBillWrites = <String>{};
+  final Set<String> _pendingExpenseWrites = <String>{};
+  final Set<String> _pendingHouseholdWrites = <String>{};
+
+  void Function(String billId, String uid)? onBillSynced;
+  void Function(String billId, String uid, dynamic error)? onBillRejected;
+  void Function(String expenseId, String uid)? onExpenseSynced;
+  void Function(String expenseId, String uid, dynamic error)? onExpenseRejected;
+  void Function(String expenseId, String uid)? onHouseholdExpenseSynced;
+  void Function(String expenseId, String uid, dynamic error)?
+      onHouseholdExpenseRejected;
+
+  @visibleForTesting
+  Set<String> get rawPendingBillWrites => _pendingBillWrites;
+  @visibleForTesting
+  Set<String> get rawPendingExpenseWrites => _pendingExpenseWrites;
+  @visibleForTesting
+  Set<String> get rawPendingHouseholdWrites => _pendingHouseholdWrites;
+
+  bool isBillPendingSync(String id) => _pendingBillWrites.contains(id);
+  bool isExpensePendingSync(String id) => _pendingExpenseWrites.contains(id);
+  bool isHouseholdExpensePendingSync(String id) =>
+      _pendingHouseholdWrites.contains(id);
+  bool get hasPendingWrites =>
+      _pendingBillWrites.isNotEmpty ||
+      _pendingExpenseWrites.isNotEmpty ||
+      _pendingHouseholdWrites.isNotEmpty;
+  Set<String> get pendingBillIds => Set.unmodifiable(_pendingBillWrites);
+  Set<String> get pendingExpenseIds => Set.unmodifiable(_pendingExpenseWrites);
+  Set<String> get pendingHouseholdExpenseIds =>
+      Set.unmodifiable(_pendingHouseholdWrites);
+
+  final Set<String> _listeningDocIds = <String>{};
+  final List<StreamSubscription> _metadataSubscriptions = [];
+
+  void _listenToPendingDocument(
+    DocumentReference<Map<String, dynamic>> ref,
+    String id,
+    String writeUid,
+    void Function(String id, String uid) onSynced,
+    void Function(String id, String uid, dynamic error) onRejected,
+  ) {
+    if (_listeningDocIds.contains(id)) return;
+    _listeningDocIds.add(id);
+    StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? sub;
+    sub = ref.snapshots(includeMetadataChanges: true).listen(
+      (snap) {
+        if (!snap.metadata.hasPendingWrites) {
+          _listeningDocIds.remove(id);
+          onSynced(id, writeUid);
+          sub?.cancel();
+          if (sub != null) _metadataSubscriptions.remove(sub);
+        }
+      },
+      onError: (err) {
+        _listeningDocIds.remove(id);
+        onRejected(id, writeUid, err);
+        sub?.cancel();
+        if (sub != null) _metadataSubscriptions.remove(sub);
+      },
+    );
+    if (_listeningDocIds.contains(id)) {
+      _metadataSubscriptions.add(sub);
+    } else {
+      sub.cancel();
+    }
+  }
+
+  void clearPendingWrites() {
+    _pendingBillWrites.clear();
+    _pendingExpenseWrites.clear();
+    _pendingHouseholdWrites.clear();
+    _listeningDocIds.clear();
+    for (final sub in _metadataSubscriptions) {
+      sub.cancel();
+    }
+    _metadataSubscriptions.clear();
+  }
+
+  bool isNetworkOrOfflineError(dynamic error) => _isNetworkOrOfflineError(error);
+
+  bool _isNetworkOrOfflineError(dynamic error) {
+    if (error == null) return false;
+    if (error is FirebaseException) {
+      final code = error.code.toLowerCase();
+      if (code == 'unavailable' ||
+          code == 'network-request-failed' ||
+          code == 'deadline-exceeded') {
+        return true;
+      }
+    }
+    final message = error.toString().toLowerCase();
+    return message.contains('network') ||
+        message.contains('offline') ||
+        message.contains('unavailable') ||
+        message.contains('socketexception') ||
+        message.contains('client is offline') ||
+        message.contains('failed host lookup') ||
+        message.contains('connection timed out') ||
+        message.contains('connection closed');
+  }
 
   FirebaseFirestore get firestore {
     if (_firestore != null) return _firestore;
@@ -81,6 +189,26 @@ class FirestoreService {
     final currentUid = uid;
     if (currentUid == null) return null;
     return firestore.collection('users').doc(currentUid);
+  }
+
+  String _docUid(DocumentReference doc) {
+    final currentUid = uid;
+    if (currentUid != null && currentUid.isNotEmpty) {
+      return currentUid;
+    }
+    try {
+      return doc.id;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  bool _snapHasPendingWrites(DocumentSnapshot snap) {
+    try {
+      return snap.metadata.hasPendingWrites;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Allocates an ID using Firestore's collision-resistant document ID generator.
@@ -388,53 +516,105 @@ class FirestoreService {
   Future<List<ClaimedReceipt>> loadClaimedReceipts() async {
     final user = _userDoc;
     if (user == null) return <ClaimedReceipt>[];
-    final index = await user.collection('claimedReceiptsIndex').get();
+
+    QuerySnapshot<Map<String, dynamic>> index;
+    try {
+      index = await user.collection('claimedReceiptsIndex').get();
+      lastOperationWasOffline = false;
+    } catch (e) {
+      if (_isNetworkOrOfflineError(e)) {
+        lastOperationWasOffline = true;
+        try {
+          index = await user
+              .collection('claimedReceiptsIndex')
+              .get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          return <ClaimedReceipt>[];
+        }
+      } else {
+        rethrow;
+      }
+    }
+
     if (index.docs.isEmpty) return <ClaimedReceipt>[];
 
     final results = <ClaimedReceipt>[];
-    final docs = index.docs;
-    const effectiveBatchSize = 10;
+    final missingCopyEntries = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
 
-    for (var i = 0; i < docs.length; i += effectiveBatchSize) {
-      final chunk = docs.sublist(i, min(i + effectiveBatchSize, docs.length));
-      final chunkResults = await Future.wait(
-        chunk.map((entry) async {
-          final data = entry.data();
-          final ownerUid = data['ownerUid'];
-          final billId = data['sourceBillId'];
-          if (ownerUid is! String || billId is! String) return null;
-          final copy = await user
-              .collection('claimedReceipts')
-              .doc(ownerUid)
-              .collection('bills')
-              .doc(billId)
-              .get();
-          if (!copy.exists) {
-            throw const ReceiptClaimException(
-                'A saved receipt copy is missing. Contact support before retrying this claim.');
-          }
-          final copyData = copy.data();
-          if (copyData == null) {
-            throw const ReceiptClaimException(
-                'A saved receipt copy is missing. Contact support before retrying this claim.');
-          }
-          final receiptMap = copyData['receipt'];
-          final claimedAtTs = copyData['claimedAt'];
-          if (receiptMap is! Map<String, dynamic> ||
-              claimedAtTs is! Timestamp) {
-            throw const ReceiptClaimException(
-                'Saved receipt copy has invalid or corrupted data.');
-          }
-          return _claimedReceipt(
+    for (final entry in index.docs) {
+      final data = entry.data();
+      final ownerUid = data['ownerUid'];
+      final billId = data['sourceBillId'];
+      final receiptMap = data['receipt'];
+      final claimedAtTs = data['claimedAt'];
+
+      if (ownerUid is! String || billId is! String) {
+        continue;
+      }
+
+      // Fast path: direct deserialization from index document
+      if (receiptMap is Map<String, dynamic> && claimedAtTs is Timestamp) {
+        try {
+          final claimed = _claimedReceipt(
             ownerUid,
             billId,
             receiptMap,
             claimedAtTs,
           );
-        }),
-      );
-      for (final r in chunkResults) {
-        if (r != null) {
+          results.add(claimed);
+        } catch (_) {
+          // Skip corrupted or unparseable item without aborting the load
+        }
+        continue;
+      }
+
+      // Backward-compatible fallback for legacy index documents missing inline receipt
+      missingCopyEntries.add(entry);
+    }
+
+    if (missingCopyEntries.isNotEmpty) {
+      const effectiveBatchSize = 10;
+      for (var i = 0; i < missingCopyEntries.length; i += effectiveBatchSize) {
+        final chunk = missingCopyEntries.sublist(
+          i,
+          min(i + effectiveBatchSize, missingCopyEntries.length),
+        );
+        final chunkResults = await Future.wait(
+          chunk.map((entry) async {
+            final data = entry.data();
+            final ownerUid = data['ownerUid'] as String;
+            final billId = data['sourceBillId'] as String;
+            final copy = await user
+                .collection('claimedReceipts')
+                .doc(ownerUid)
+                .collection('bills')
+                .doc(billId)
+                .get();
+            if (!copy.exists) {
+              throw const ReceiptClaimException(
+                  'A saved receipt copy is missing. Contact support before retrying this claim.');
+            }
+            final copyData = copy.data();
+            if (copyData == null) {
+              throw const ReceiptClaimException(
+                  'A saved receipt copy is missing. Contact support before retrying this claim.');
+            }
+            final receiptMap = copyData['receipt'];
+            final claimedAtTs = copyData['claimedAt'];
+            if (receiptMap is! Map<String, dynamic> ||
+                claimedAtTs is! Timestamp) {
+              throw const ReceiptClaimException(
+                  'Saved receipt copy has invalid or corrupted data.');
+            }
+            return _claimedReceipt(
+              ownerUid,
+              billId,
+              receiptMap,
+              claimedAtTs,
+            );
+          }),
+        );
+        for (final r in chunkResults) {
           results.add(r);
         }
       }
@@ -498,24 +678,73 @@ class FirestoreService {
     if (doc == null) throw Exception('User not authenticated.');
     final billRef = doc.collection('bills').doc(bill.id);
     final data = _serializeBill(bill);
-    final hasConflictingBill =
-        await firestore.runTransaction<bool>((transaction) async {
-      final existing = await transaction.get(billRef);
-      if (existing.exists) {
-        if (_isSameBillIdentity(existing.data()!, data)) {
-          // A prior create may have committed even if its acknowledgement was lost.
-          // Treat an exact retry as success without writing over the existing record.
+
+    if (!isOfflineMode) {
+      try {
+        final hasConflictingBill =
+            await firestore.runTransaction<bool>((transaction) async {
+          final existing = await transaction.get(billRef);
+          if (existing.exists) {
+            if (_isSameBillIdentity(existing.data()!, data)) {
+              // A prior create may have committed even if its acknowledgement was lost.
+              // Treat an exact retry as success without writing over the existing record.
+              return false;
+            }
+            // Return the outcome from the callback. Throwing here interacts poorly with
+            // the Android MethodChannel transaction error protocol, which can complete
+            // the Dart future twice for user-thrown callback errors.
+            return true;
+          }
+          transaction.set(billRef, data);
           return false;
-        }
-        // Return the outcome from the callback. Throwing here interacts poorly with
-        // the Android MethodChannel transaction error protocol, which can complete
-        // the Dart future twice for user-thrown callback errors.
-        return true;
+        });
+        if (hasConflictingBill) throw BillIdCollisionException(bill.id);
+        lastOperationWasOffline = false;
+        return;
+      } catch (e) {
+        if (e is BillIdCollisionException) rethrow;
+        if (!_isNetworkOrOfflineError(e)) rethrow;
       }
-      transaction.set(billRef, data);
-      return false;
-    });
-    if (hasConflictingBill) throw BillIdCollisionException(bill.id);
+    }
+
+    // Offline fallback: transactions fail offline because they require an active
+    // network round-trip. When offline, verify local cache first for collisions or
+    // identical retries, then queue via standard document set.
+      try {
+        final cached =
+            await billRef.get(const GetOptions(source: Source.cache));
+        if (cached.exists) {
+          final existingData = cached.data();
+          if (existingData != null && _isSameBillIdentity(existingData, data)) {
+            // Idempotent retry: already queued or cached locally.
+            lastOperationWasOffline = true;
+            return;
+          }
+          throw BillIdCollisionException(bill.id);
+        }
+      } on BillIdCollisionException {
+        rethrow;
+      } catch (_) {
+        // Document not found in local cache.
+      }
+
+      lastOperationWasOffline = true;
+      _pendingBillWrites.add(bill.id);
+      final writeFuture = billRef.set(data);
+      try {
+        await billRef.get(const GetOptions(source: Source.cache));
+      } catch (_) {
+        // Cache read fallback if cache source is unsupported or empty.
+      }
+
+      final writeUid = _docUid(doc);
+      writeFuture.then((_) {
+        _pendingBillWrites.remove(bill.id);
+        onBillSynced?.call(bill.id, writeUid);
+      }).catchError((error, stackTrace) {
+        _pendingBillWrites.remove(bill.id);
+        onBillRejected?.call(bill.id, writeUid, error);
+      });
   }
 
   /// Applies allowed monotonic bill changes to a record that must already exist.
@@ -526,23 +755,29 @@ class FirestoreService {
     await doc.collection('bills').doc(bill.id).update(_serializeBill(bill));
   }
 
-  Map<String, dynamic> _serializeBill(DemoBill bill) => {
-        'id': bill.id,
-        'store': bill.store,
-        'items': bill.items
-            .map((item) => {
-                  'name': item.name,
-                  'quantity': item.quantity,
-                  'unitPrice': item.unitPrice,
-                })
-            .toList(),
-        'createdAt': Timestamp.fromDate(bill.createdAt),
-        'paymentMode': bill.paymentMode,
-        'customerPhone': bill.customerPhone,
-        'isUdhaar': bill.isUdhaar,
-        'isSettled': bill.isSettled,
-        'isSaved': bill.isSaved,
-      };
+  Map<String, dynamic> _serializeBill(DemoBill bill) {
+    final map = <String, dynamic>{
+      'id': bill.id,
+      'store': bill.store,
+      'items': bill.items
+          .map((item) => {
+                'name': item.name,
+                'quantity': item.quantity,
+                'unitPrice': item.unitPrice,
+              })
+          .toList(),
+      'createdAt': Timestamp.fromDate(bill.createdAt),
+      'paymentMode': bill.paymentMode,
+      'customerPhone': bill.customerPhone,
+      'isUdhaar': bill.isUdhaar,
+      'isSettled': bill.isSettled,
+      'isSaved': bill.isSaved,
+    };
+    if (bill.settledAt != null) {
+      map['settledAt'] = Timestamp.fromDate(bill.settledAt!);
+    }
+    return map;
+  }
 
   bool _isSameBillIdentity(
     Map<String, dynamic> existing,
@@ -587,41 +822,186 @@ class FirestoreService {
   Future<List<DemoBill>> loadBills() async {
     final doc = _userDoc;
     if (doc == null) return [];
-    final snapshot = await doc
-        .collection('bills')
-        .orderBy('createdAt', descending: true)
-        .get();
-    return snapshot.docs.map((docSnap) {
-      final data = docSnap.data();
-      final itemsData = (data['items'] as List<dynamic>? ?? [])
-          .map((item) => BillLine(
-                name: item['name'] as String? ?? '',
-                quantity: (item['quantity'] as num?)?.toInt() ?? 1,
-                unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0.0,
-              ))
-          .toList();
-
-      final createdAtTs = data['createdAt'];
-      DateTime createdAt = DateTime.now();
-      if (createdAtTs is Timestamp) {
-        createdAt = createdAtTs.toDate();
-      } else if (createdAtTs is String) {
-        createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
+    QuerySnapshot<Map<String, dynamic>> snapshot;
+    if (isOfflineMode) {
+      lastOperationWasOffline = true;
+      try {
+        snapshot = await doc
+            .collection('bills')
+            .orderBy('createdAt', descending: true)
+            .get(const GetOptions(source: Source.cache));
+      } catch (_) {
+        return [];
       }
+    } else {
+      try {
+        snapshot = await doc
+            .collection('bills')
+            .orderBy('createdAt', descending: true)
+            .get();
+        lastOperationWasOffline = false;
+      } catch (e) {
+        if (_isNetworkOrOfflineError(e)) {
+          lastOperationWasOffline = true;
+          try {
+            snapshot = await doc
+                .collection('bills')
+                .orderBy('createdAt', descending: true)
+                .get(const GetOptions(source: Source.cache));
+          } catch (_) {
+            return [];
+          }
+        } else {
+          rethrow;
+        }
+      }
+    }
+    final writeUid = _docUid(doc);
+    return snapshot.docs
+        .map((docSnap) => _trackAndMapBill(docSnap, writeUid))
+        .toList();
+  }
 
-      return DemoBill(
-        // The Firestore document path is the authoritative bill identity.
-        id: docSnap.id,
-        store: data['store'] as String? ?? '',
-        items: itemsData,
-        createdAt: createdAt,
-        paymentMode: data['paymentMode'] as String? ?? 'Cash',
-        customerPhone: data['customerPhone'] as String? ?? '',
-        isUdhaar: data['isUdhaar'] as bool? ?? false,
-        isSettled: data['isSettled'] as bool? ?? false,
-        isSaved: data['isSaved'] as bool? ?? true,
+  DemoBill _trackAndMapBill(
+    QueryDocumentSnapshot<Map<String, dynamic>> docSnap,
+    String writeUid,
+  ) {
+    if (_snapHasPendingWrites(docSnap)) {
+      _pendingBillWrites.add(docSnap.id);
+      lastOperationWasOffline = true;
+      _listenToPendingDocument(
+        docSnap.reference,
+        docSnap.id,
+        writeUid,
+        (id, uid) {
+          _pendingBillWrites.remove(id);
+          onBillSynced?.call(id, uid);
+        },
+        (id, uid, err) {
+          _pendingBillWrites.remove(id);
+          onBillRejected?.call(id, uid, err);
+        },
       );
-    }).toList();
+    }
+    final data = docSnap.data();
+    final itemsData = (data['items'] as List<dynamic>? ?? [])
+        .map((item) => BillLine(
+              name: item['name'] as String? ?? '',
+              quantity: (item['quantity'] as num?)?.toInt() ?? 1,
+              unitPrice: (item['unitPrice'] as num?)?.toDouble() ?? 0.0,
+            ))
+        .toList();
+
+    final createdAtTs = data['createdAt'];
+    DateTime createdAt = DateTime.now();
+    if (createdAtTs is Timestamp) {
+      createdAt = createdAtTs.toDate();
+    } else if (createdAtTs is String) {
+      createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
+    }
+
+    final settledAtTs = data['settledAt'];
+    DateTime? settledAt;
+    if (settledAtTs is Timestamp) {
+      settledAt = settledAtTs.toDate();
+    } else if (settledAtTs is String) {
+      settledAt = DateTime.tryParse(settledAtTs);
+    }
+
+    final isSaved = docSnap.metadata.hasPendingWrites
+        ? false
+        : (data['isSaved'] as bool? ?? true);
+
+    return DemoBill(
+      // The Firestore document path is the authoritative bill identity.
+      id: docSnap.id,
+      store: data['store'] as String? ?? '',
+      items: itemsData,
+      createdAt: createdAt,
+      paymentMode: data['paymentMode'] as String? ?? 'Cash',
+      customerPhone: data['customerPhone'] as String? ?? '',
+      isUdhaar: data['isUdhaar'] as bool? ?? false,
+      isSettled: data['isSettled'] as bool? ?? false,
+      settledAt: settledAt,
+      isSaved: isSaved,
+    );
+  }
+
+  Future<FirestorePage<DemoBill>> loadBillsPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = 50,
+  }) async {
+    if (limit <= 0) {
+      return const FirestorePage<DemoBill>(items: <DemoBill>[], hasMore: false);
+    }
+    try {
+      final doc = _userDoc;
+      if (doc == null) {
+        return const FirestorePage<DemoBill>(
+            items: <DemoBill>[], hasMore: false);
+      }
+      Query<Map<String, dynamic>> query =
+          doc.collection('bills').orderBy('createdAt', descending: true);
+      if (startAfter != null) {
+        query = query.startAfterDocument(startAfter);
+      }
+      query = query.limit(limit);
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      if (isOfflineMode) {
+        lastOperationWasOffline = true;
+        try {
+          snapshot = await query.get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          return const FirestorePage<DemoBill>(
+            items: <DemoBill>[],
+            lastDocument: null,
+            hasMore: false,
+          );
+        }
+      } else {
+        try {
+          snapshot = await query.get();
+          lastOperationWasOffline = false;
+        } catch (e) {
+          if (_isNetworkOrOfflineError(e)) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              return const FirestorePage<DemoBill>(
+                items: <DemoBill>[],
+                lastDocument: null,
+                hasMore: false,
+              );
+            }
+          } else {
+            rethrow;
+          }
+        }
+      }
+      final writeUid = _docUid(doc);
+      final items = snapshot.docs
+          .map((docSnap) => _trackAndMapBill(docSnap, writeUid))
+          .toList();
+      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final hasMore = snapshot.docs.length == limit;
+      return FirestorePage<DemoBill>(
+        items: items,
+        lastDocument: lastDoc,
+        hasMore: hasMore,
+      );
+    } catch (e) {
+      if ((e is FirebaseException && e.code == 'no-app') ||
+          e.toString().contains('no-app')) {
+        final fallbackItems = await loadBills();
+        return FirestorePage<DemoBill>(
+          items: fallbackItems,
+          hasMore: false,
+        );
+      }
+      rethrow;
+    }
   }
 
   // Expenses serialization & persistence
@@ -638,22 +1018,67 @@ class FirestoreService {
       'createdAt': Timestamp.fromDate(expense.createdAt),
     };
 
-    final hasConflictingExpense = await firestore.runTransaction<bool>(
-      (transaction) async {
-        final existing = await transaction.get(expenseRef);
-        if (existing.exists) {
-          // A retry after a lost acknowledgement succeeds only for an exact
-          // match; expense rules deny updates to existing records.
-          return !_isSameExpense(existing.data()!, data);
-        }
-        transaction.set(expenseRef, data);
-        return false;
-      },
-    );
+    if (!isOfflineMode) {
+      try {
+        final hasConflictingExpense = await firestore.runTransaction<bool>(
+          (transaction) async {
+            final existing = await transaction.get(expenseRef);
+            if (existing.exists) {
+              // A retry after a lost acknowledgement succeeds only for an exact
+              // match; expense rules deny updates to existing records.
+              return !_isSameExpense(existing.data()!, data);
+            }
+            transaction.set(expenseRef, data);
+            return false;
+          },
+        );
 
-    if (hasConflictingExpense) {
-      throw ExpenseIdCollisionException(expenseId);
+        if (hasConflictingExpense) {
+          throw ExpenseIdCollisionException(expenseId);
+        }
+        lastOperationWasOffline = false;
+        return;
+      } catch (e) {
+        if (e is ExpenseIdCollisionException) rethrow;
+        if (!_isNetworkOrOfflineError(e)) rethrow;
+      }
     }
+
+    // Offline fallback: check local cache before queueing set.
+      try {
+        final cached =
+            await expenseRef.get(const GetOptions(source: Source.cache));
+        if (cached.exists) {
+          final existingData = cached.data();
+          if (existingData != null && _isSameExpense(existingData, data)) {
+            lastOperationWasOffline = true;
+            return;
+          }
+          throw ExpenseIdCollisionException(expenseId);
+        }
+      } on ExpenseIdCollisionException {
+        rethrow;
+      } catch (_) {
+        // Document not found in local cache.
+      }
+
+      lastOperationWasOffline = true;
+      _pendingExpenseWrites.add(expenseId);
+      final writeFuture = expenseRef.set(data);
+      try {
+        await expenseRef.get(const GetOptions(source: Source.cache));
+      } catch (_) {
+        // Cache read fallback.
+      }
+
+      final writeUid = _docUid(doc);
+      writeFuture.then((_) {
+        _pendingExpenseWrites.remove(expenseId);
+        onExpenseSynced?.call(expenseId, writeUid);
+      }).catchError((error, stackTrace) {
+        _pendingExpenseWrites.remove(expenseId);
+        onExpenseRejected?.call(expenseId, writeUid, error);
+      });
   }
 
   bool _isSameExpense(
@@ -676,27 +1101,160 @@ class FirestoreService {
   Future<List<DemoExpense>> loadExpenses() async {
     final doc = _userDoc;
     if (doc == null) return [];
-    final snapshot = await doc
-        .collection('expenses')
-        .orderBy('createdAt', descending: true)
-        .get();
-    return snapshot.docs.map((docSnap) {
-      final data = docSnap.data();
-      final createdAtTs = data['createdAt'];
-      DateTime createdAt = DateTime.now();
-      if (createdAtTs is Timestamp) {
-        createdAt = createdAtTs.toDate();
-      } else if (createdAtTs is String) {
-        createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
+    QuerySnapshot<Map<String, dynamic>> snapshot;
+    if (isOfflineMode) {
+      lastOperationWasOffline = true;
+      try {
+        snapshot = await doc
+            .collection('expenses')
+            .orderBy('createdAt', descending: true)
+            .get(const GetOptions(source: Source.cache));
+      } catch (_) {
+        return [];
       }
-      return DemoExpense(
-        id: docSnap.id,
-        title: data['title'] as String? ?? '',
-        category: data['category'] as String? ?? '',
-        amount: (data['amount'] as num?)?.toDouble() ?? 0.0,
-        createdAt: createdAt,
+    } else {
+      try {
+        snapshot = await doc
+            .collection('expenses')
+            .orderBy('createdAt', descending: true)
+            .get();
+        lastOperationWasOffline = false;
+      } catch (e) {
+        if (_isNetworkOrOfflineError(e)) {
+          lastOperationWasOffline = true;
+          try {
+            snapshot = await doc
+                .collection('expenses')
+                .orderBy('createdAt', descending: true)
+                .get(const GetOptions(source: Source.cache));
+          } catch (_) {
+            return [];
+          }
+        } else {
+          rethrow;
+        }
+      }
+    }
+    final writeUid = _docUid(doc);
+    return snapshot.docs
+        .map((docSnap) => _trackAndMapExpense(docSnap, writeUid))
+        .toList();
+  }
+
+  DemoExpense _trackAndMapExpense(
+    QueryDocumentSnapshot<Map<String, dynamic>> docSnap,
+    String writeUid,
+  ) {
+    if (_snapHasPendingWrites(docSnap)) {
+      _pendingExpenseWrites.add(docSnap.id);
+      lastOperationWasOffline = true;
+      _listenToPendingDocument(
+        docSnap.reference,
+        docSnap.id,
+        writeUid,
+        (id, uid) {
+          _pendingExpenseWrites.remove(id);
+          onExpenseSynced?.call(id, uid);
+        },
+        (id, uid, err) {
+          _pendingExpenseWrites.remove(id);
+          onExpenseRejected?.call(id, uid, err);
+        },
       );
-    }).toList();
+    }
+    final data = docSnap.data();
+    final createdAtTs = data['createdAt'];
+    DateTime createdAt = DateTime.now();
+    if (createdAtTs is Timestamp) {
+      createdAt = createdAtTs.toDate();
+    } else if (createdAtTs is String) {
+      createdAt = DateTime.tryParse(createdAtTs) ?? DateTime.now();
+    }
+    return DemoExpense(
+      id: docSnap.id,
+      title: data['title'] as String? ?? '',
+      category: data['category'] as String? ?? '',
+      amount: (data['amount'] as num?)?.toDouble() ?? 0.0,
+      createdAt: createdAt,
+    );
+  }
+
+  Future<FirestorePage<DemoExpense>> loadExpensesPage({
+    DocumentSnapshot<Map<String, dynamic>>? startAfter,
+    int limit = 50,
+  }) async {
+    if (limit <= 0) {
+      return const FirestorePage<DemoExpense>(
+          items: <DemoExpense>[], hasMore: false);
+    }
+    try {
+      final doc = _userDoc;
+      if (doc == null) {
+        return const FirestorePage<DemoExpense>(
+            items: <DemoExpense>[], hasMore: false);
+      }
+      Query<Map<String, dynamic>> query =
+          doc.collection('expenses').orderBy('createdAt', descending: true);
+      if (startAfter != null) {
+        query = query.startAfterDocument(startAfter);
+      }
+      query = query.limit(limit);
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      if (isOfflineMode) {
+        lastOperationWasOffline = true;
+        try {
+          snapshot = await query.get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          return const FirestorePage<DemoExpense>(
+            items: <DemoExpense>[],
+            lastDocument: null,
+            hasMore: false,
+          );
+        }
+      } else {
+        try {
+          snapshot = await query.get();
+          lastOperationWasOffline = false;
+        } catch (e) {
+          if (_isNetworkOrOfflineError(e)) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              return const FirestorePage<DemoExpense>(
+                items: <DemoExpense>[],
+                lastDocument: null,
+                hasMore: false,
+              );
+            }
+          } else {
+            rethrow;
+          }
+        }
+      }
+      final writeUid = _docUid(doc);
+      final items = snapshot.docs
+          .map((docSnap) => _trackAndMapExpense(docSnap, writeUid))
+          .toList();
+      final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
+      final hasMore = snapshot.docs.length == limit;
+      return FirestorePage<DemoExpense>(
+        items: items,
+        lastDocument: lastDoc,
+        hasMore: hasMore,
+      );
+    } catch (e) {
+      if ((e is FirebaseException && e.code == 'no-app') ||
+          e.toString().contains('no-app')) {
+        final fallbackItems = await loadExpenses();
+        return FirestorePage<DemoExpense>(
+          items: fallbackItems,
+          hasMore: false,
+        );
+      }
+      rethrow;
+    }
   }
 
   // Personal household spending is separate from seller business expenses.
@@ -718,21 +1276,67 @@ class FirestoreService {
       data['expenseDate'] = Timestamp.fromDate(expense.expenseDate!);
     }
 
-    final hasConflictingExpense = await firestore.runTransaction<bool>(
-      (transaction) async {
-        final existing = await transaction.get(expenseRef);
-        if (existing.exists) {
-          // An ambiguous retry is safe only if this is the exact same entry.
-          return !_isSameHouseholdExpense(existing.data()!, data);
-        }
-        transaction.set(expenseRef, data);
-        return false;
-      },
-    );
+    if (!isOfflineMode) {
+      try {
+        final hasConflictingExpense = await firestore.runTransaction<bool>(
+          (transaction) async {
+            final existing = await transaction.get(expenseRef);
+            if (existing.exists) {
+              // An ambiguous retry is safe only if this is the exact same entry.
+              return !_isSameHouseholdExpense(existing.data()!, data);
+            }
+            transaction.set(expenseRef, data);
+            return false;
+          },
+        );
 
-    if (hasConflictingExpense) {
-      throw ExpenseIdCollisionException(expense.id);
+        if (hasConflictingExpense) {
+          throw ExpenseIdCollisionException(expenseId);
+        }
+        lastOperationWasOffline = false;
+        return;
+      } catch (e) {
+        if (e is ExpenseIdCollisionException) rethrow;
+        if (!_isNetworkOrOfflineError(e)) rethrow;
+      }
     }
+
+    // Offline fallback: check local cache before queueing set.
+      try {
+        final cached =
+            await expenseRef.get(const GetOptions(source: Source.cache));
+        if (cached.exists) {
+          final existingData = cached.data();
+          if (existingData != null &&
+              _isSameHouseholdExpense(existingData, data)) {
+            lastOperationWasOffline = true;
+            return;
+          }
+          throw ExpenseIdCollisionException(expenseId);
+        }
+      } on ExpenseIdCollisionException {
+        rethrow;
+      } catch (_) {
+        // Document not found in local cache.
+      }
+
+      lastOperationWasOffline = true;
+      _pendingHouseholdWrites.add(expenseId);
+      final writeFuture = expenseRef.set(data);
+      try {
+        await expenseRef.get(const GetOptions(source: Source.cache));
+      } catch (_) {
+        // Cache read fallback.
+      }
+
+      final writeUid = _docUid(doc);
+      writeFuture.then((_) {
+        _pendingHouseholdWrites.remove(expenseId);
+        onHouseholdExpenseSynced?.call(expenseId, writeUid);
+      }).catchError((error, stackTrace) {
+        _pendingHouseholdWrites.remove(expenseId);
+        onHouseholdExpenseRejected?.call(expenseId, writeUid, error);
+      });
   }
 
   Future<void> updateHouseholdExpense(HouseholdExpense expense) async {
@@ -951,10 +1555,45 @@ class FirestoreService {
             query = query.startAfterDocument(startAfter);
           }
           query = query.limit(limit);
-          final snapshot = await query.get();
-          final items = snapshot.docs.map((docSnap) {
-            return HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
-          }).toList();
+          QuerySnapshot<Map<String, dynamic>> snapshot;
+          if (isOfflineMode) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              return const HouseholdExpensePage(
+                items: [],
+                lastDocument: null,
+                hasMore: false,
+              );
+            }
+          } else {
+            try {
+              snapshot = await query.get();
+              lastOperationWasOffline = false;
+            } catch (e) {
+              if (_isNetworkOrOfflineError(e)) {
+                lastOperationWasOffline = true;
+                try {
+                  snapshot =
+                      await query.get(const GetOptions(source: Source.cache));
+                } catch (_) {
+                  return const HouseholdExpensePage(
+                    items: [],
+                    lastDocument: null,
+                    hasMore: false,
+                  );
+                }
+              } else {
+                rethrow;
+              }
+            }
+          }
+          final writeUid = _docUid(doc);
+          final items = snapshot.docs
+              .map((docSnap) => _trackAndMapHouseholdExpense(docSnap, writeUid))
+              .toList();
 
           final lastDoc = snapshot.docs.isNotEmpty ? snapshot.docs.last : null;
           final hasMore = snapshot.docs.length == limit;
@@ -982,42 +1621,133 @@ class FirestoreService {
   Future<List<HouseholdExpense>> loadHouseholdExpenses() async {
     final doc = _userDoc;
     if (doc == null) return <HouseholdExpense>[];
-    final snapshot = await doc
-        .collection('householdExpenses')
-        .orderBy('createdAt', descending: true)
-        .get();
-    return snapshot.docs.map((docSnap) {
-      return HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
-    }).toList();
+    QuerySnapshot<Map<String, dynamic>> snapshot;
+    if (isOfflineMode) {
+      lastOperationWasOffline = true;
+      try {
+        snapshot = await doc
+            .collection('householdExpenses')
+            .orderBy('createdAt', descending: true)
+            .get(const GetOptions(source: Source.cache));
+      } catch (_) {
+        return <HouseholdExpense>[];
+      }
+    } else {
+      try {
+        snapshot = await doc
+            .collection('householdExpenses')
+            .orderBy('createdAt', descending: true)
+            .get();
+        lastOperationWasOffline = false;
+      } catch (e) {
+        if (_isNetworkOrOfflineError(e)) {
+          lastOperationWasOffline = true;
+          try {
+            snapshot = await doc
+                .collection('householdExpenses')
+                .orderBy('createdAt', descending: true)
+                .get(const GetOptions(source: Source.cache));
+          } catch (_) {
+            return <HouseholdExpense>[];
+          }
+        } else {
+          rethrow;
+        }
+      }
+    }
+    final writeUid = _docUid(doc);
+    return snapshot.docs
+        .map((docSnap) => _trackAndMapHouseholdExpense(docSnap, writeUid))
+        .toList();
   }
 
   /// Fetches all documents matching [baseQuery] across pages using cursor-based
-  /// pagination until the query is exhausted.
+  /// pagination until the query is exhausted or [maxTotalDocuments] is reached.
   Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>
       _fetchAllRangeDocuments(
     Query<Map<String, dynamic>> baseQuery,
-    int batchSize,
-  ) async {
+    int batchSize, {
+    int? maxTotalDocuments,
+  }) async {
+    if (maxTotalDocuments != null && maxTotalDocuments <= 0) {
+      return <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+    }
+    final effectiveBatchSize = batchSize > 0 ? batchSize : 500;
     final docs = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
     DocumentSnapshot<Map<String, dynamic>>? lastDoc;
 
     while (true) {
-      var query = baseQuery.limit(batchSize);
+      final remaining = maxTotalDocuments != null
+          ? (maxTotalDocuments - docs.length)
+          : effectiveBatchSize;
+      if (remaining <= 0) break;
+      final currentBatch = min(effectiveBatchSize, remaining);
+
+      var query = baseQuery.limit(currentBatch);
       if (lastDoc != null) {
         query = query.startAfterDocument(lastDoc);
       }
-      final snapshot = await query.get();
+      QuerySnapshot<Map<String, dynamic>> snapshot;
+      if (isOfflineMode) {
+        lastOperationWasOffline = true;
+        try {
+          snapshot = await query.get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          break;
+        }
+      } else {
+        try {
+          snapshot = await query.get();
+          lastOperationWasOffline = false;
+        } catch (e) {
+          if (_isNetworkOrOfflineError(e)) {
+            lastOperationWasOffline = true;
+            try {
+              snapshot =
+                  await query.get(const GetOptions(source: Source.cache));
+            } catch (_) {
+              break;
+            }
+          } else {
+            rethrow;
+          }
+        }
+      }
       if (snapshot.docs.isEmpty) {
         break;
       }
       docs.addAll(snapshot.docs);
       lastDoc = snapshot.docs.last;
-      if (snapshot.docs.length < batchSize) {
+      if (snapshot.docs.length < currentBatch) {
         break;
       }
     }
 
     return docs;
+  }
+
+  HouseholdExpense _trackAndMapHouseholdExpense(
+    QueryDocumentSnapshot<Map<String, dynamic>> docSnap,
+    String writeUid,
+  ) {
+    if (_snapHasPendingWrites(docSnap)) {
+      _pendingHouseholdWrites.add(docSnap.id);
+      lastOperationWasOffline = true;
+      _listenToPendingDocument(
+        docSnap.reference,
+        docSnap.id,
+        writeUid,
+        (id, uid) {
+          _pendingHouseholdWrites.remove(id);
+          onHouseholdExpenseSynced?.call(id, uid);
+        },
+        (id, uid, err) {
+          _pendingHouseholdWrites.remove(id);
+          onHouseholdExpenseRejected?.call(id, uid, err);
+        },
+      );
+    }
+    return HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
   }
 
   /// Loads non-voided household expenses whose effective date falls within
@@ -1026,31 +1756,73 @@ class FirestoreService {
   /// Merges results from querying by expenseDate and by createdAt to capture
   /// both modern custom-dated entries and legacy documents without expenseDate.
   /// Cursor-based pagination is used to fetch all matching records across both
-  /// queries in [batchSize] batches until exhausted, avoiding silent truncation.
+  /// queries in [batchSize] batches until exhausted or [limit] is reached,
+  /// avoiding silent truncation while respecting requested caps.
   Future<List<HouseholdExpense>> loadHouseholdExpensesForDateRange(
     DateTime startDate,
     DateTime endDate, {
     int batchSize = 500,
     int? limit,
+  }) =>
+      _loadHouseholdExpensesRangeInternal(
+        startDate,
+        endDate,
+        batchSize: batchSize,
+        limit: limit,
+        includeCreatedAtQuery: true,
+      );
+
+  /// Loads non-voided household expenses whose explicit `expenseDate` falls
+  /// within [startDate] (inclusive) and [endDate] (exclusive).
+  ///
+  /// Used when `createdAt` entries for the range are already covered by an
+  /// initial `createdAt DESC` page, avoiding duplicate `createdAt` reads.
+  Future<List<HouseholdExpense>> loadHouseholdExpensesByExpenseDateRange(
+    DateTime startDate,
+    DateTime endDate, {
+    int batchSize = 500,
+    int? limit,
+  }) =>
+      _loadHouseholdExpensesRangeInternal(
+        startDate,
+        endDate,
+        batchSize: batchSize,
+        limit: limit,
+        includeCreatedAtQuery: false,
+      );
+
+  Future<List<HouseholdExpense>> _loadHouseholdExpensesRangeInternal(
+    DateTime startDate,
+    DateTime endDate, {
+    int batchSize = 500,
+    int? limit,
+    required bool includeCreatedAtQuery,
   }) {
     return TelemetryService.instance.measureTrace(
       traceName: 'monthly_expense_aggregation',
       action: () async {
         try {
+          if (limit != null && limit <= 0) {
+            return <HouseholdExpense>[];
+          }
+
           final doc = _userDoc;
           if (doc == null) {
             final all = await loadHouseholdExpenses();
-            return all.where((e) {
+            final matches = all.where((e) {
               if (e.isVoided) return false;
               final effective = e.effectiveDate;
               return !effective.isBefore(startDate) &&
                   effective.isBefore(endDate);
             }).toList()
               ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+            if (limit != null && matches.length > limit) {
+              return matches.take(limit).toList();
+            }
+            return matches;
           }
 
-          final effectiveBatchSize =
-              (limit ?? batchSize) > 0 ? (limit ?? batchSize) : 500;
+          final effectiveBatchSize = batchSize > 0 ? batchSize : 500;
           final collection = doc.collection('householdExpenses');
           final startTimestamp = Timestamp.fromDate(startDate);
           final endTimestamp = Timestamp.fromDate(endDate);
@@ -1060,27 +1832,43 @@ class FirestoreService {
               .where('expenseDate', isLessThan: endTimestamp)
               .orderBy('expenseDate');
 
-          final createdAtQuery = collection
-              .where('createdAt', isGreaterThanOrEqualTo: startTimestamp)
-              .where('createdAt', isLessThan: endTimestamp)
-              .orderBy('createdAt');
+          final futures = <Future<List<QueryDocumentSnapshot<Map<String, dynamic>>>>>[
+            _fetchAllRangeDocuments(
+              expenseDateQuery,
+              effectiveBatchSize,
+              maxTotalDocuments: limit,
+            ),
+          ];
 
-          final results = await Future.wait([
-            _fetchAllRangeDocuments(expenseDateQuery, effectiveBatchSize),
-            _fetchAllRangeDocuments(createdAtQuery, effectiveBatchSize),
-          ]);
+          if (includeCreatedAtQuery) {
+            final createdAtQuery = collection
+                .where('createdAt', isGreaterThanOrEqualTo: startTimestamp)
+                .where('createdAt', isLessThan: endTimestamp)
+                .orderBy('createdAt');
+            futures.add(
+              _fetchAllRangeDocuments(
+                createdAtQuery,
+                effectiveBatchSize,
+                maxTotalDocuments: limit,
+              ),
+            );
+          }
 
+          final results = await Future.wait(futures);
+          final writeUid = _docUid(doc);
           final merged = <String, HouseholdExpense>{};
 
           for (final docSnap in results[0]) {
             merged[docSnap.id] =
-                HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id);
+                _trackAndMapHouseholdExpense(docSnap, writeUid);
           }
-          for (final docSnap in results[1]) {
-            merged.putIfAbsent(
-              docSnap.id,
-              () => HouseholdExpense.fromMap(docSnap.data(), id: docSnap.id),
-            );
+          if (results.length > 1) {
+            for (final docSnap in results[1]) {
+              merged.putIfAbsent(
+                docSnap.id,
+                () => _trackAndMapHouseholdExpense(docSnap, writeUid),
+              );
+            }
           }
 
           final filtered = merged.values.where((expense) {
@@ -1091,17 +1879,24 @@ class FirestoreService {
           }).toList();
 
           filtered.sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+          if (limit != null && filtered.length > limit) {
+            return filtered.take(limit).toList();
+          }
           return filtered;
         } on FirebaseException catch (error) {
           if (error.code != 'no-app') rethrow;
           final all = await loadHouseholdExpenses();
-          return all.where((e) {
+          final matches = all.where((e) {
             if (e.isVoided) return false;
             final effective = e.effectiveDate;
             return !effective.isBefore(startDate) &&
                 effective.isBefore(endDate);
           }).toList()
             ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+          if (limit != null && matches.length > limit) {
+            return matches.take(limit).toList();
+          }
+          return matches;
         }
       },
     );
@@ -1119,7 +1914,8 @@ class FirestoreService {
     return loadHouseholdExpensesForDateRange(
       startDate,
       endDate,
-      batchSize: limit ?? batchSize,
+      batchSize: batchSize,
+      limit: limit,
     );
   }
 

@@ -9,15 +9,20 @@ class VendorSalesScreen extends StatefulWidget {
 
 class _VendorSalesScreenState extends State<VendorSalesScreen> {
   String period = 'Today';
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.state.ensureBillsLoaded(loadAll: true));
+  }
+
   @override
   Widget build(BuildContext context) {
     final bills = widget.state.bills
         .where((bill) => bill.store == widget.state.vendorName)
         .toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
-    final total = bills
-        .where((bill) => !bill.isUdhaar)
-        .fold<double>(0, (sum, bill) => sum + bill.total);
+    final total = bills.fold<double>(0, (sum, bill) => sum + bill.total);
     return PpScaffold(
         state: widget.state,
         title: 'Sales & history',
