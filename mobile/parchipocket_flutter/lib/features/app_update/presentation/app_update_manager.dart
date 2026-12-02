@@ -8,6 +8,7 @@ import '../data/android_update_platform.dart';
 import '../data/apk_update_downloader.dart';
 import '../data/github_beta_release_repository.dart';
 import '../data/update_http.dart';
+import '../data/update_policy_repository.dart';
 import '../domain/update_release.dart';
 
 enum AppUpdateStatus {
@@ -29,6 +30,7 @@ class AppUpdateManager extends ChangeNotifier {
     required GithubBetaReleaseRepository releaseRepository,
     required ApkUpdateDownloader downloader,
     required UpdatePlatform platform,
+    UpdatePolicyRepository? policyRepository,
     SharedPreferences? preferences,
     DateTime Function()? clock,
     bool? isAndroid,
@@ -36,14 +38,27 @@ class AppUpdateManager extends ChangeNotifier {
   }) : _releaseRepository = releaseRepository,
        _downloader = downloader,
        _platform = platform,
+       _policyRepository = policyRepository,
        _preferences = preferences,
        _clock = clock ?? DateTime.now,
        isAndroid = isAndroid ?? Platform.isAndroid,
        _onDispose = onDispose;
 
-  factory AppUpdateManager.forAndroid({SharedPreferences? preferences}) {
+  factory AppUpdateManager.forAndroid({
+    SharedPreferences? preferences,
+    UpdatePolicyRepository? policyRepository,
+  }) {
     final transport = DartIoUpdateHttpTransport();
     const platform = AndroidUpdatePlatform();
+    final resolvedPolicyRepository =
+        policyRepository ??
+        UpdatePolicyRepository(
+          source: FirestoreUpdatePolicySource(),
+          preferencesProvider:
+              preferences != null
+                  ? () async => preferences
+                  : SharedPreferences.getInstance,
+        );
     return AppUpdateManager(
       releaseRepository: GithubBetaReleaseRepository(transport),
       downloader: ApkUpdateDownloader(
@@ -51,6 +66,7 @@ class AppUpdateManager extends ChangeNotifier {
         updateDirectory: platform.updateDirectory,
       ),
       platform: platform,
+      policyRepository: resolvedPolicyRepository,
       preferences: preferences,
       onDispose: transport.close,
     );
@@ -65,6 +81,7 @@ class AppUpdateManager extends ChangeNotifier {
   final GithubBetaReleaseRepository _releaseRepository;
   final ApkUpdateDownloader _downloader;
   final UpdatePlatform _platform;
+  final UpdatePolicyRepository? _policyRepository;
   SharedPreferences? _preferences;
   final DateTime Function() _clock;
   final VoidCallback? _onDispose;
@@ -73,6 +90,7 @@ class AppUpdateManager extends ChangeNotifier {
   AppUpdateStatus status = AppUpdateStatus.idle;
   InstalledAppVersion? installedVersion;
   BetaRelease? availableRelease;
+  UpdatePolicy? activePolicy;
   VerifiedApk? verifiedApk;
   UpdateDownloadProgress? downloadProgress;
   String? errorMessage;
@@ -86,6 +104,12 @@ class AppUpdateManager extends ChangeNotifier {
   bool get isDownloading => status == AppUpdateStatus.downloading;
   bool get canInstall => verifiedApk != null;
   bool get isPromptDismissedForSession => _sessionPromptDismissed;
+  bool get isMandatoryUpdate {
+    final installed = installedVersion;
+    final policy = activePolicy;
+    if (installed == null || policy == null) return false;
+    return policy.isMandatoryFor(installed.name);
+  }
 
   Future<SharedPreferences?> get _prefs async {
     if (_preferences != null) return _preferences;
@@ -106,6 +130,12 @@ class AppUpdateManager extends ChangeNotifier {
   }
 
   Future<void> checkForUpdates() {
+    if (_downloadFuture != null ||
+        status == AppUpdateStatus.downloading ||
+        status == AppUpdateStatus.permissionRequired ||
+        status == AppUpdateStatus.waitingForInstaller) {
+      return Future<void>.value();
+    }
     final running = _checkFuture;
     if (running != null) return running;
     late final Future<void> current;
@@ -126,6 +156,7 @@ class AppUpdateManager extends ChangeNotifier {
     try {
       installedVersion = await _platform.installedVersion();
       final justInstalled = await _refreshPendingInstallOutcome();
+      activePolicy = await _policyRepository?.fetchPolicy();
       final release = await _releaseRepository.latestBeta();
       final prefs = await _prefs;
       await prefs?.setInt(_lastSuccessKey, _clock().millisecondsSinceEpoch);
@@ -138,6 +169,10 @@ class AppUpdateManager extends ChangeNotifier {
         _setStatus(AppUpdateStatus.available);
       } else {
         availableRelease = null;
+        if (isMandatoryUpdate) {
+          _fail('A required update is not available yet. Retry in a moment.');
+          return;
+        }
         _setStatus(
           justInstalled ? AppUpdateStatus.installed : AppUpdateStatus.upToDate,
         );
@@ -323,15 +358,25 @@ class AppUpdateManager extends ChangeNotifier {
     final prefs = await _prefs;
     final path = prefs?.getString(_pendingPathKey);
     if (path != null) {
-      final updateDirectory = (await _platform.updateDirectory()).absolute.path
-          .replaceAll('\\', '/');
-      final file = File(path).absolute;
-      final filePath = file.path.replaceAll('\\', '/');
-      final prefix = '$updateDirectory/';
-      if (filePath.startsWith(prefix) && await file.exists()) {
-        await file.delete();
+      final updateDir = await _platform.updateDirectory();
+      final canonicalDir =
+          (await updateDir.exists()
+                  ? await updateDir.resolveSymbolicLinks()
+                  : updateDir.absolute.path)
+              .replaceAll('\\', '/');
+      final file = File(path);
+      if (await file.exists()) {
+        final canonicalFile = (await file.resolveSymbolicLinks()).replaceAll(
+          '\\',
+          '/',
+        );
+        final prefix = '$canonicalDir/';
+        if (canonicalFile.startsWith(prefix)) {
+          await file.delete();
+        }
       }
     }
+    verifiedApk = null;
     await prefs?.remove(_pendingPathKey);
     await prefs?.remove(_pendingVersionKey);
   }

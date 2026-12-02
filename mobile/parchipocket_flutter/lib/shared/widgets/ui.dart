@@ -35,16 +35,18 @@ class AppBackNavigationHandler extends StatelessWidget {
     super.key,
     required this.state,
     required this.child,
+    this.blockBack = false,
   });
 
   final AppState state;
   final Widget child;
+  final bool blockBack;
 
   @override
   Widget build(BuildContext context) => PopScope<Object?>(
-    canPop: !state.canPopPage,
+    canPop: !blockBack && !state.canPopPage,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) state.popPage();
+      if (!didPop && !blockBack) state.popPage();
     },
     child: child,
   );

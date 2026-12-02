@@ -1311,7 +1311,7 @@ class AppState extends ChangeNotifier {
       authenticationCleanupStatus =
           'The previous sign-in could not be closed. Retry cleanup before signing in again.';
       signOutError =
-          'Could not sign out. Check your connection and try again. ($e)';
+          'Could not sign out. Check your connection and try again.';
       return false;
     } finally {
       if (_authEventGeneration == eventGeneration) {
@@ -3821,7 +3821,7 @@ class AppState extends ChangeNotifier {
       return;
     }
     final remaining = otpCooldownSecondsRemaining;
-    if (remaining > 0 && !isResend) {
+    if (remaining > 0) {
       final err = 'Please wait ${remaining}s before requesting another OTP.';
       phoneAuthError = err;
       notifyListeners();
@@ -3953,7 +3953,7 @@ class AppState extends ChangeNotifier {
     }
     if (isPhoneAuthLoading || _pendingCredentialSignIn != null) return;
     final cleanCode = smsCode.trim();
-    if (cleanCode.length != 6) {
+    if (!RegExp(r'^\d{6}$').hasMatch(cleanCode)) {
       const err = 'Please enter a valid 6-digit OTP.';
       phoneAuthError = err;
       notifyListeners();
