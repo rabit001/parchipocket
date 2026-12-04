@@ -120,9 +120,9 @@ class HouseholdExpense {
     if (historyRaw is List) {
       for (final item in historyRaw) {
         if (item is Map) {
-          history.add(ExpenseCorrectionSnapshot.fromMap(
-            Map<String, dynamic>.from(item),
-          ));
+          history.add(
+            ExpenseCorrectionSnapshot.fromMap(Map<String, dynamic>.from(item)),
+          );
         }
       }
     }

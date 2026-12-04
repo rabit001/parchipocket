@@ -259,32 +259,40 @@ ParsedHouseholdExpense parseHouseholdExpense(String transcript) {
       r'^(?:kg|kgs|kilo(?:gram)?s?|g|gm|grams?|ml|l|litres?|liters?|pcs?|pieces?)\b',
       caseSensitive: false,
     );
-    final candidates = numberPattern.allMatches(normalized).where((match) {
-      final remaining = normalized.substring(match.end).trimLeft();
-      return !unitAfterNumber.hasMatch(remaining);
-    }).toList();
+    final candidates =
+        numberPattern.allMatches(normalized).where((match) {
+          final remaining = normalized.substring(match.end).trimLeft();
+          return !unitAfterNumber.hasMatch(remaining);
+        }).toList();
     if (candidates.length == 1) {
       amountMatch = candidates.single;
       amountText = candidates.single.group(1);
     }
   }
-  final amount = amountText == null
-      ? null
-      : double.tryParse(amountText.replaceAll(',', ''));
+  final amount =
+      amountText == null
+          ? null
+          : double.tryParse(amountText.replaceAll(',', ''));
 
   var titleText = normalized;
   if (amountMatch != null) {
     titleText = titleText.replaceRange(amountMatch.start, amountMatch.end, ' ');
   }
 
-  final tokens = titleText
-      .split(RegExp(r'\s+'))
-      .map((token) => token.replaceAll(
-          RegExp(r'^[^A-Za-z0-9\u0900-\u097F]+|[^A-Za-z0-9\u0900-\u097F]+$'),
-          ''))
-      .where((token) => token.isNotEmpty)
-      .where((token) => !_fillerWords.contains(token.toLowerCase()))
-      .toList();
+  final tokens =
+      titleText
+          .split(RegExp(r'\s+'))
+          .map(
+            (token) => token.replaceAll(
+              RegExp(
+                r'^[^A-Za-z0-9\u0900-\u097F]+|[^A-Za-z0-9\u0900-\u097F]+$',
+              ),
+              '',
+            ),
+          )
+          .where((token) => token.isNotEmpty)
+          .where((token) => !_fillerWords.contains(token.toLowerCase()))
+          .toList();
   final title = tokens.join(' ').trim();
 
   return ParsedHouseholdExpense(

@@ -101,7 +101,8 @@ class _FakeSpeechRecognition implements SpeechRecognition {
   void stopStatus([int session = -1]) {
     listening = false;
     sessionStatuses[session < 0 ? sessionStatuses.length - 1 : session](
-        'notListening');
+      'notListening',
+    );
   }
 
   void finish(String words) {
@@ -126,17 +127,20 @@ void main() {
     tearDown(() => state.dispose());
 
     Future<void> open(WidgetTester tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: HouseholdExpenseEntryScreen(
-          state: state,
-          speechRecognition: speech,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HouseholdExpenseEntryScreen(
+            state: state,
+            speechRecognition: speech,
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
     }
 
-    testWidgets('starts listening and displays a partial transcript',
-        (tester) async {
+    testWidgets('starts listening and displays a partial transcript', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -152,8 +156,9 @@ void main() {
       expect(state.householdExpenses, isEmpty);
     });
 
-    testWidgets('final transcript waits for provider stopped status',
-        (tester) async {
+    testWidgets('final transcript waits for provider stopped status', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -185,8 +190,9 @@ void main() {
       expect(state.householdExpenses, isEmpty);
     });
 
-    testWidgets('reviewing and correcting a voice draft saves once',
-        (tester) async {
+    testWidgets('reviewing and correcting a voice draft saves once', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -213,8 +219,9 @@ void main() {
       expect(state.householdExpenses.single.source, 'voice');
     });
 
-    testWidgets('stop button stops listening without discarding transcript',
-        (tester) async {
+    testWidgets('stop button stops listening without discarding transcript', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -230,8 +237,9 @@ void main() {
       expect(find.text('“Milk 60”'), findsOneWidget);
     });
 
-    testWidgets('switching to manual entry cancels active recognition',
-        (tester) async {
+    testWidgets('switching to manual entry cancels active recognition', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -243,8 +251,9 @@ void main() {
       expect(find.text('Item name'), findsOneWidget);
     });
 
-    testWidgets('recognition errors stop listening and show an error',
-        (tester) async {
+    testWidgets('recognition errors stop listening and show an error', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -254,13 +263,15 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(
-          find.textContaining('Voice recognition error: network unavailable'),
-          findsOneWidget);
+        find.textContaining('Voice recognition error: network unavailable'),
+        findsOneWidget,
+      );
       expect(state.householdExpenses, isEmpty);
     });
 
-    testWidgets('disposing an active voice screen cancels recognition',
-        (tester) async {
+    testWidgets('disposing an active voice screen cancels recognition', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -274,8 +285,9 @@ void main() {
       expect(state.householdExpenses, isEmpty);
     });
 
-    testWidgets('rapid repeated start taps invoke listen only once',
-        (tester) async {
+    testWidgets('rapid repeated start taps invoke listen only once', (
+      tester,
+    ) async {
       speech.listenGate = Completer<void>();
       await open(tester);
 
@@ -294,8 +306,9 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('failed listen start releases the guard for retry',
-        (tester) async {
+    testWidgets('failed listen start releases the guard for retry', (
+      tester,
+    ) async {
       speech.listenFailuresRemaining = 1;
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
@@ -305,8 +318,10 @@ void main() {
       expect(find.text('Start voice entry'), findsOneWidget);
       await tester.drag(find.byType(ListView), const Offset(0, -800));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Could not start the microphone'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Could not start the microphone'),
+        findsOneWidget,
+      );
 
       await tester.drag(find.byType(ListView), const Offset(0, 800));
       await tester.pumpAndSettle();
@@ -316,8 +331,9 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('provider startup failure releases the guard for retry',
-        (tester) async {
+    testWidgets('provider startup failure releases the guard for retry', (
+      tester,
+    ) async {
       speech.emitListeningStatusOnListen = false;
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
@@ -328,8 +344,10 @@ void main() {
       expect(find.text('Start voice entry'), findsOneWidget);
       await tester.drag(find.byType(ListView), const Offset(0, -800));
       await tester.pumpAndSettle();
-      expect(find.textContaining('Voice recognition error: startup rejected'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Voice recognition error: startup rejected'),
+        findsOneWidget,
+      );
 
       await tester.drag(find.byType(ListView), const Offset(0, 800));
       await tester.pumpAndSettle();
@@ -340,8 +358,9 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('completed listen waits for delayed listening status',
-        (tester) async {
+    testWidgets('completed listen waits for delayed listening status', (
+      tester,
+    ) async {
       speech.emitListeningStatusOnListen = false;
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
@@ -358,8 +377,9 @@ void main() {
       expect(find.text('Starting voice entry…'), findsNothing);
     });
 
-    testWidgets('start guard blocks a second tap until listening status',
-        (tester) async {
+    testWidgets('start guard blocks a second tap until listening status', (
+      tester,
+    ) async {
       speech.emitListeningStatusOnListen = false;
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
@@ -374,8 +394,9 @@ void main() {
       expect(speech.listenCalls, 1);
     });
 
-    testWidgets('a new session starts after the previous session stops',
-        (tester) async {
+    testWidgets('a new session starts after the previous session stops', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -391,8 +412,9 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('startup timeout releases the guard and allows retry',
-        (tester) async {
+    testWidgets('startup timeout releases the guard and allows retry', (
+      tester,
+    ) async {
       speech.emitListeningStatusOnListen = false;
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
@@ -415,8 +437,9 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('callbacks from an older session cannot change a newer one',
-        (tester) async {
+    testWidgets('callbacks from an older session cannot change a newer one', (
+      tester,
+    ) async {
       speech.emitListeningStatusOnListen = false;
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
@@ -440,8 +463,9 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('notListening retains the session lock until done',
-        (tester) async {
+    testWidgets('notListening retains the session lock until done', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();
@@ -465,8 +489,9 @@ void main() {
       expect(speech.initializeCalls, 1);
     });
 
-    testWidgets('failed initialization can be retried successfully',
-        (tester) async {
+    testWidgets('failed initialization can be retried successfully', (
+      tester,
+    ) async {
       speech.initializationOutcomes.addAll(<Object>[false, true]);
       await open(tester);
       expect(speech.initializeCalls, 1);
@@ -487,10 +512,13 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('thrown initialization can be retried successfully',
-        (tester) async {
-      speech.initializationOutcomes
-          .addAll(<Object>[Exception('temporary initialization error'), true]);
+    testWidgets('thrown initialization can be retried successfully', (
+      tester,
+    ) async {
+      speech.initializationOutcomes.addAll(<Object>[
+        Exception('temporary initialization error'),
+        true,
+      ]);
       await open(tester);
       expect(speech.initializeCalls, 1);
       await tester.drag(find.byType(ListView), const Offset(0, -800));
@@ -510,15 +538,18 @@ void main() {
       expect(find.text('Listening…'), findsOneWidget);
     });
 
-    testWidgets('concurrent initialization callers share one attempt',
-        (tester) async {
+    testWidgets('concurrent initialization callers share one attempt', (
+      tester,
+    ) async {
       speech.initializationGate = Completer<bool>();
-      await tester.pumpWidget(MaterialApp(
-        home: HouseholdExpenseEntryScreen(
-          state: state,
-          speechRecognition: speech,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HouseholdExpenseEntryScreen(
+            state: state,
+            speechRecognition: speech,
+          ),
         ),
-      ));
+      );
       await tester.pump();
       expect(speech.initializeCalls, 1);
 
@@ -532,32 +563,35 @@ void main() {
     });
 
     testWidgets(
-        'resume retries initialization after microphone permission changes',
-        (tester) async {
-      speech
-        ..initializationOutcomes.addAll(<Object>[false, true])
-        ..permissionGranted = false;
-      await open(tester);
-      expect(speech.initializeCalls, 1);
-      await tester.drag(find.byType(ListView), const Offset(0, -800));
-      await tester.pumpAndSettle();
-      expect(
-        find.textContaining('Microphone permission is required'),
-        findsOneWidget,
-      );
+      'resume retries initialization after microphone permission changes',
+      (tester) async {
+        speech
+          ..initializationOutcomes.addAll(<Object>[false, true])
+          ..permissionGranted = false;
+        await open(tester);
+        expect(speech.initializeCalls, 1);
+        await tester.drag(find.byType(ListView), const Offset(0, -800));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Microphone permission is required'),
+          findsOneWidget,
+        );
 
-      speech.permissionGranted = true;
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pumpAndSettle();
+        speech.permissionGranted = true;
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
 
-      expect(speech.initializeCalls, 2);
-      await tester.drag(find.byType(ListView), const Offset(0, 800));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Start voice entry'));
-      await tester.pumpAndSettle();
-      expect(speech.listenCalls, 1);
-      expect(find.text('Listening…'), findsOneWidget);
-    });
+        expect(speech.initializeCalls, 2);
+        await tester.drag(find.byType(ListView), const Offset(0, 800));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Start voice entry'));
+        await tester.pumpAndSettle();
+        expect(speech.listenCalls, 1);
+        expect(find.text('Listening…'), findsOneWidget);
+      },
+    );
 
     testWidgets('cleanup timeout blocks overlapping retry', (tester) async {
       speech.emitListeningStatusOnListen = false;
@@ -572,8 +606,10 @@ void main() {
       expect(speech.listenCalls, 1);
       await tester.drag(find.byType(ListView), const Offset(0, -900));
       await tester.pumpAndSettle();
-      expect(find.textContaining('until the app is fully restarted'),
-          findsOneWidget);
+      expect(
+        find.textContaining('until the app is fully restarted'),
+        findsOneWidget,
+      );
 
       await tester.drag(find.byType(ListView), const Offset(0, 900));
       await tester.pumpAndSettle();
@@ -582,8 +618,9 @@ void main() {
       expect(find.text('Item name'), findsOneWidget);
     });
 
-    testWidgets('stale result callback is ignored after a completed session',
-        (tester) async {
+    testWidgets('stale result callback is ignored after a completed session', (
+      tester,
+    ) async {
       await open(tester);
       await tester.tap(find.text('Start voice entry'));
       await tester.pumpAndSettle();

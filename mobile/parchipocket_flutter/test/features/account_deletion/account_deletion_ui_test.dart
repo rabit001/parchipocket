@@ -48,9 +48,7 @@ class _MockUserInfo extends Fake implements UserInfo {
 class _MockUserCredential extends Fake implements UserCredential {}
 
 class _MockGoogleUser extends Fake implements User {
-  _MockGoogleUser({
-    this.email = 'testuser@gmail.com',
-  });
+  _MockGoogleUser({this.email = 'testuser@gmail.com'});
 
   @override
   String get uid => 'google-user-123';
@@ -65,7 +63,9 @@ class _MockGoogleUser extends Fake implements User {
   ];
 
   @override
-  Future<UserCredential> reauthenticateWithCredential(AuthCredential credential) async {
+  Future<UserCredential> reauthenticateWithCredential(
+    AuthCredential credential,
+  ) async {
     return _MockUserCredential();
   }
 }
@@ -82,7 +82,10 @@ class _MockPhoneUser extends Fake implements User {
 
   @override
   List<UserInfo> get providerData => <UserInfo>[
-    _MockUserInfo(providerId: PhoneAuthProvider.PROVIDER_ID, phoneNumber: phoneNumber),
+    _MockUserInfo(
+      providerId: PhoneAuthProvider.PROVIDER_ID,
+      phoneNumber: phoneNumber,
+    ),
   ];
 }
 
@@ -123,50 +126,59 @@ void main() {
   }
 
   group('DeleteAccountConfirmScreen UI Widget Tests', () {
-    testWidgets('1. Google user sees Google re-authentication button and no SMS button', (tester) async {
-      final googleUser = _MockGoogleUser(email: 'alice@gmail.com');
-      final fakeGoogle = _FakeGoogleSignInService();
-      final state = AppState(
-        auth: _MockFirebaseAuth(currentUser: googleUser),
-        googleSignInService: fakeGoogle,
-        accountDeletionService: _FakeAccountDeletionService(),
-      );
-      state.isDemoMode = false;
+    testWidgets(
+      '1. Google user sees Google re-authentication button and no SMS button',
+      (tester) async {
+        final googleUser = _MockGoogleUser(email: 'alice@gmail.com');
+        final fakeGoogle = _FakeGoogleSignInService();
+        final state = AppState(
+          auth: _MockFirebaseAuth(currentUser: googleUser),
+          googleSignInService: fakeGoogle,
+          accountDeletionService: _FakeAccountDeletionService(),
+        );
+        state.isDemoMode = false;
 
-      await tester.pumpWidget(buildTestApp(state));
+        await tester.pumpWidget(buildTestApp(state));
 
-      expect(find.text('Confirm Account Deletion'), findsOneWidget);
-      expect(find.textContaining('alice@gmail.com'), findsOneWidget);
-      expect(find.text('Re-authenticate with Google & Delete'), findsOneWidget);
-      expect(find.text('Send SMS Verification Code'), findsNothing);
-      expect(find.text('Cancel and Go Back'), findsOneWidget);
-    });
+        expect(find.text('Confirm Account Deletion'), findsOneWidget);
+        expect(find.textContaining('alice@gmail.com'), findsOneWidget);
+        expect(
+          find.text('Re-authenticate with Google & Delete'),
+          findsOneWidget,
+        );
+        expect(find.text('Send SMS Verification Code'), findsNothing);
+        expect(find.text('Cancel and Go Back'), findsOneWidget);
+      },
+    );
 
-    testWidgets('2. Tapping Google delete button invokes deleteAccountWithGoogle', (tester) async {
-      final googleUser = _MockGoogleUser();
-      final fakeGoogle = _FakeGoogleSignInService(idToken: 'valid-token');
-      final state = AppState(
-        auth: _MockFirebaseAuth(currentUser: googleUser),
-        googleSignInService: fakeGoogle,
-        accountDeletionService: _FakeAccountDeletionService(),
-      );
-      state.isDemoMode = false;
+    testWidgets(
+      '2. Tapping Google delete button invokes deleteAccountWithGoogle',
+      (tester) async {
+        final googleUser = _MockGoogleUser();
+        final fakeGoogle = _FakeGoogleSignInService(idToken: 'valid-token');
+        final state = AppState(
+          auth: _MockFirebaseAuth(currentUser: googleUser),
+          googleSignInService: fakeGoogle,
+          accountDeletionService: _FakeAccountDeletionService(),
+        );
+        state.isDemoMode = false;
 
-      await tester.pumpWidget(buildTestApp(state));
+        await tester.pumpWidget(buildTestApp(state));
 
-      await tester.tap(find.text('Re-authenticate with Google & Delete'));
-      await tester.pumpAndSettle();
+        await tester.tap(find.text('Re-authenticate with Google & Delete'));
+        await tester.pumpAndSettle();
 
-      expect(fakeGoogle.authCalls, 1);
-      expect(state.isDemoMode, isTrue);
-      expect(state.page, 'splash');
-    });
+        expect(fakeGoogle.authCalls, 1);
+        expect(state.isDemoMode, isTrue);
+        expect(state.page, 'splash');
+      },
+    );
 
-    testWidgets('3. Phone user sees SMS OTP button and no Google button', (tester) async {
+    testWidgets('3. Phone user sees SMS OTP button and no Google button', (
+      tester,
+    ) async {
       final phoneUser = _MockPhoneUser();
-      final state = AppState(
-        auth: _MockFirebaseAuth(currentUser: phoneUser),
-      );
+      final state = AppState(auth: _MockFirebaseAuth(currentUser: phoneUser));
       state.isDemoMode = false;
 
       await tester.pumpWidget(buildTestApp(state));
@@ -178,20 +190,28 @@ void main() {
       expect(find.text('Cancel and Go Back'), findsOneWidget);
     });
 
-    testWidgets('4. Unsupported user sees informative guidance and Back to Privacy', (tester) async {
-      final unsupportedUser = _MockUnsupportedUser();
-      final state = AppState(
-        auth: _MockFirebaseAuth(currentUser: unsupportedUser),
-      );
-      state.isDemoMode = false;
+    testWidgets(
+      '4. Unsupported user sees informative guidance and Back to Privacy',
+      (tester) async {
+        final unsupportedUser = _MockUnsupportedUser();
+        final state = AppState(
+          auth: _MockFirebaseAuth(currentUser: unsupportedUser),
+        );
+        state.isDemoMode = false;
 
-      await tester.pumpWidget(buildTestApp(state));
+        await tester.pumpWidget(buildTestApp(state));
 
-      expect(find.text('Confirm Account Deletion'), findsOneWidget);
-      expect(find.textContaining('does not have a supported re-authentication provider'), findsOneWidget);
-      expect(find.text('Back to Privacy'), findsOneWidget);
-      expect(find.text('Re-authenticate with Google & Delete'), findsNothing);
-      expect(find.text('Send SMS Verification Code'), findsNothing);
-    });
+        expect(find.text('Confirm Account Deletion'), findsOneWidget);
+        expect(
+          find.textContaining(
+            'does not have a supported re-authentication provider',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('Back to Privacy'), findsOneWidget);
+        expect(find.text('Re-authenticate with Google & Delete'), findsNothing);
+        expect(find.text('Send SMS Verification Code'), findsNothing);
+      },
+    );
   });
 }

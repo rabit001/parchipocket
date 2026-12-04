@@ -5,7 +5,7 @@ import '../domain/speech_recognition.dart';
 /// Production adapter backed by the device's speech_to_text plugin.
 class DeviceSpeechRecognition implements SpeechRecognition {
   DeviceSpeechRecognition({stt.SpeechToText? speech})
-      : _speech = speech ?? stt.SpeechToText();
+    : _speech = speech ?? stt.SpeechToText();
 
   final stt.SpeechToText _speech;
 
@@ -13,11 +13,10 @@ class DeviceSpeechRecognition implements SpeechRecognition {
   Future<bool> initialize({
     required void Function(String status) onStatus,
     required void Function(String message) onError,
-  }) =>
-      _speech.initialize(
-        onStatus: onStatus,
-        onError: (error) => onError(error.errorMsg),
-      );
+  }) => _speech.initialize(
+    onStatus: onStatus,
+    onError: (error) => onError(error.errorMsg),
+  );
 
   @override
   Future<List<SpeechRecognitionLocale>> locales() async =>
@@ -35,17 +34,15 @@ class DeviceSpeechRecognition implements SpeechRecognition {
   Future<void> listen({
     required String localeId,
     required void Function(String words, bool isFinal) onResult,
-  }) =>
-      _speech.listen(
-        onResult: (result) =>
-            onResult(result.recognizedWords, result.finalResult),
-        listenOptions: stt.SpeechListenOptions(
-          localeId: localeId,
-          listenFor: const Duration(seconds: 25),
-          pauseFor: const Duration(seconds: 4),
-          partialResults: true,
-        ),
-      );
+  }) => _speech.listen(
+    onResult: (result) => onResult(result.recognizedWords, result.finalResult),
+    listenOptions: stt.SpeechListenOptions(
+      localeId: localeId,
+      listenFor: const Duration(seconds: 25),
+      pauseFor: const Duration(seconds: 4),
+      partialResults: true,
+    ),
+  );
 
   @override
   Future<void> stop() => _speech.stop();

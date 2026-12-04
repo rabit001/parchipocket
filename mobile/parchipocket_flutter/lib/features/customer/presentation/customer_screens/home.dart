@@ -120,55 +120,60 @@ class CustomerHomeScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: PpSpacing.s8),
-            Container(
-              padding: const EdgeInsets.all(PpSpacing.s20),
-              decoration: BoxDecoration(
-                color: tokens.accent,
-                borderRadius: BorderRadius.circular(PpRadii.lg),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  const Text(
-                    'Total household spend',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white70,
-                    ),
-                  ),
-                  const SizedBox(height: PpSpacing.s8),
-                  AnimatedSwitcher(
-                    duration:
-                        disableAnimations
-                            ? Duration.zero
-                            : const Duration(milliseconds: 200),
-                    child: Text(
-                      money(monthTotal),
-                      key: ValueKey<double>(monthTotal),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 31,
-                        height: 1.15,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: <FontFeature>[
-                          FontFeature.tabularFigures(),
-                        ],
-                        color: Colors.white,
+            InkWell(
+              key: const ValueKey<String>('home-monthly-total-card'),
+              borderRadius: BorderRadius.circular(PpRadii.lg),
+              onTap: () => state.go('insights'),
+              child: Container(
+                padding: const EdgeInsets.all(PpSpacing.s20),
+                decoration: BoxDecoration(
+                  color: tokens.accent,
+                  borderRadius: BorderRadius.circular(PpRadii.lg),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    const Text(
+                      'Total household spend',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.white70,
                       ),
                     ),
-                  ),
-                  const SizedBox(height: PpSpacing.s8),
-                  Text(
-                    'Across your household · ${month.length} purchases',
-                    style: const TextStyle(
-                      fontSize: 11,
-                      color: Colors.white,
-                      height: 1.35,
+                    const SizedBox(height: PpSpacing.s8),
+                    AnimatedSwitcher(
+                      duration:
+                          disableAnimations
+                              ? Duration.zero
+                              : const Duration(milliseconds: 200),
+                      child: Text(
+                        money(monthTotal),
+                        key: ValueKey<double>(monthTotal),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 31,
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                          color: Colors.white,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: PpSpacing.s8),
+                    Text(
+                      'Across your household · ${month.length} purchases',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.white,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: PpSpacing.s12),

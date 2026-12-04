@@ -103,91 +103,174 @@ class LogoutScreen extends StatelessWidget {
 class PrivacyScreen extends StatelessWidget {
   const PrivacyScreen({super.key, required this.state});
   final AppState state;
-  @override
-  Widget build(BuildContext context) => PpScaffold(
-    state: state,
-    title: 'Privacy & Security',
-    backTo:
-        state.role == UserRole.customer
-            ? 'settings'
-            : state.role == UserRole.shopOwner
-            ? 'shopSettings'
-            : 'vendorProfile',
-    body: ListView(
-      children: <Widget>[
-        Text(
-          'Keep account access and receipt sharing in your control.',
-          style: TextStyle(
-            fontSize: 12,
-            color: PpThemeColors.of(context).secondary,
-          ),
-        ),
-        const SizedBox(height: 12),
-        const _PrivacyTile(
-          title: 'Verified phone number',
-          detail: 'Used for consent-based receipt linking',
-        ),
-        const _PrivacyTile(
-          title: 'Location access',
-          detail: 'Optional for nearby shops',
-        ),
-        const _PrivacyTile(
-          title: 'Receipt sharing',
-          detail: 'Review before sending to another person',
-        ),
-        const _PrivacyTile(
-          title: 'Data and privacy',
-          detail: 'Review account data and privacy policy',
-        ),
-        const SizedBox(height: 12),
-        PpCard(
-          color: PpThemeColors.of(context).errorSoft,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                'Delete account',
-                style: TextStyle(
-                  fontSize: 12,
-                  color: PpThemeColors.of(context).error,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                'Permanent action. SMS re-verification and a final confirmation are required.',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: PpThemeColors.of(context).ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: PpThemeColors.of(context).error,
-                  side: BorderSide(
-                    color: PpThemeColors.of(
-                      context,
-                    ).error.withValues(alpha: 0.5),
-                  ),
-                ),
-                onPressed: () => state.go('deleteReview'),
-                child: const Text('Review account deletion'),
+
+  void _showPolicyDialog(BuildContext context, String title, String body) {
+    final l10n = AppLocalizations.of(context);
+    showDialog<void>(
+      context: context,
+      builder:
+          (ctx) => AlertDialog(
+            title: Text(
+              title,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+            ),
+            content: SingleChildScrollView(
+              child: Text(body, style: const TextStyle(fontSize: 13)),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(l10n?.closeLabel ?? 'Close'),
               ),
             ],
           ),
-        ),
-        const SizedBox(height: 14),
-        PpSecondaryButton('Log Out', onPressed: () => state.go('logout')),
-        const SizedBox(height: 10),
-        if (state.isDemoMode)
-          const PpDemoNotice(
-            message:
-                'In demo mode, no server-side account or personal data is deleted.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return PpScaffold(
+      state: state,
+      title: l10n?.privacySecurityTitle ?? 'Privacy & Security',
+      backTo:
+          state.role == UserRole.customer
+              ? 'settings'
+              : state.role == UserRole.shopOwner
+              ? 'shopSettings'
+              : 'vendorProfile',
+      body: ListView(
+        children: <Widget>[
+          Text(
+            'Keep account access and receipt sharing in your control. Policy v${AppState.currentPrivacyPolicyVersion}.',
+            style: TextStyle(
+              fontSize: 12,
+              color: PpThemeColors.of(context).secondary,
+            ),
           ),
-      ],
-    ),
-  );
+          const SizedBox(height: 12),
+          Card(
+            child: SwitchListTile(
+              value: state.telemetryConsent,
+              activeThumbColor: PpColors.forest,
+              title: Text(
+                l10n?.consentTelemetryTitle ??
+                    'Optional Diagnostics & Telemetry',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                state.consentUpdatedAt == null
+                    ? (l10n?.consentTelemetryDesc ??
+                        'Share anonymized crash and performance diagnostics.')
+                    : '${l10n?.consentTelemetryDesc ?? 'Share anonymized crash and performance diagnostics.'}\nUpdated: ${state.consentUpdatedAt}',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: PpThemeColors.of(context).secondary,
+                ),
+              ),
+              onChanged: state.setTelemetryConsent,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.privacy_tip_outlined),
+              title: Text(
+                l10n?.privacyPolicyTitle ?? 'Privacy Policy',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: Text(
+                l10n?.consentNotificationsDesc ??
+                    'Notification permission is managed separately.',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap:
+                  () => _showPolicyDialog(
+                    context,
+                    l10n?.privacyPolicyTitle ?? 'Privacy Policy',
+                    'ParchiPocket stores your bills, household expenses, and account profile securely in Firebase Firestore under your user ID. '
+                    'Optional diagnostics/telemetry is off by default and can be withdrawn anytime. '
+                    'Notification permissions are managed separately in Settings and Android system settings. '
+                    'Passwords and auth tokens are never stored in plain text or included in support reports.',
+                  ),
+            ),
+          ),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.description_outlined),
+              title: Text(
+                l10n?.termsConditionsTitle ?? 'Terms & Conditions',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap:
+                  () => _showPolicyDialog(
+                    context,
+                    l10n?.termsConditionsTitle ?? 'Terms & Conditions',
+                    'ParchiPocket is provided for personal and small-business digital billing and expense tracking. '
+                    'You retain ownership of your records and may export or delete your account at any time.',
+                  ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          PpCard(
+            color: PpThemeColors.of(context).errorSoft,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  'Delete account',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: PpThemeColors.of(context).error,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Permanent action. SMS re-verification and a final confirmation are required.',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: PpThemeColors.of(context).ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: PpThemeColors.of(context).error,
+                    side: BorderSide(
+                      color: PpThemeColors.of(
+                        context,
+                      ).error.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  onPressed: () => state.go('deleteReview'),
+                  child: const Text('Review account deletion'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          PpSecondaryButton('Log Out', onPressed: () => state.go('logout')),
+          const SizedBox(height: 10),
+          if (state.isDemoMode)
+            const PpDemoNotice(
+              message:
+                  'In demo mode, no server-side account or personal data is deleted.',
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _PrivacyTile extends StatelessWidget {

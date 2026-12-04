@@ -239,9 +239,8 @@ void main() {
     });
 
     test('signOut failure does not expose raw exception details', () async {
-      final auth =
-          _FakeAuth(current: _FakePhoneUser())
-            ..signOutError = StateError('internal-secret-token');
+      final auth = _FakeAuth(current: _FakePhoneUser())
+        ..signOutError = StateError('internal-secret-token');
       addTearDown(auth.close);
       final state = AppState(auth: auth);
       addTearDown(state.dispose);
