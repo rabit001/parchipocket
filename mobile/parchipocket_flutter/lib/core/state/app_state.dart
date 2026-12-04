@@ -12,6 +12,7 @@ import '../../features/customer/data/profile_photo_store.dart';
 import '../../features/auth/data/google_sign_in_service.dart';
 import '../data/firestore_service.dart';
 import '../monitoring/telemetry.dart';
+import '../notifications/notification_service.dart';
 
 part 'models/app_models.dart';
 part 'models/household_expense.dart';
@@ -27,14 +28,15 @@ class AppState extends ChangeNotifier {
     AccountDeletionService? accountDeletionService,
     GoogleSignInService? googleSignInService,
     ProfilePhotoStore? profilePhotoStore,
+    NotificationService? notificationService,
     Duration phoneCredentialCleanupNoticeAfter = const Duration(seconds: 8),
   }) : _auth = auth,
        _prefs = prefs,
        _accountDeletionService = accountDeletionService,
        _googleSignInService = googleSignInService,
        _profilePhotoStore = profilePhotoStore,
-       _phoneCredentialCleanupNoticeAfter =
-           phoneCredentialCleanupNoticeAfter {
+       _notificationService = notificationService ?? NotificationService(),
+       _phoneCredentialCleanupNoticeAfter = phoneCredentialCleanupNoticeAfter {
     _loadPersistedTheme();
     _restoreDemoState();
     _initAuthListener();
@@ -78,7 +80,9 @@ class AppState extends ChangeNotifier {
 
   FirestoreService? _firestoreService;
   FirestoreService get firestoreService =>
-      _firestoreService ??= _setupFirestoreService(FirestoreService(auth: auth));
+      _firestoreService ??= _setupFirestoreService(
+        FirestoreService(auth: auth),
+      );
   set firestoreService(FirestoreService service) =>
       _firestoreService = _setupFirestoreService(service);
 
@@ -143,7 +147,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _handleExpenseRejected(String expenseId, String writeUid, dynamic error) {
+  void _handleExpenseRejected(
+    String expenseId,
+    String writeUid,
+    dynamic error,
+  ) {
     final currentUid = auth?.currentUser?.uid;
     final currentGen = _authEventGeneration;
     if (currentUid == null ||
@@ -172,7 +180,10 @@ class AppState extends ChangeNotifier {
   }
 
   void _handleHouseholdExpenseRejected(
-      String expenseId, String writeUid, dynamic error) {
+    String expenseId,
+    String writeUid,
+    dynamic error,
+  ) {
     final currentUid = auth?.currentUser?.uid;
     final currentGen = _authEventGeneration;
     if (currentUid == null ||
@@ -269,13 +280,38 @@ class AppState extends ChangeNotifier {
     final prefs = _prefs;
     if (prefs != null) {
       _applyThemeString(prefs.getString(_themePrefKey));
+      _localeCode = prefs.getString(_localePrefKey) == 'hi' ? 'hi' : 'en';
+      _hasSelectedLanguage = prefs.getBool(_localeSelectedPrefKey) ?? false;
+      if (prefs.containsKey(_telemetryConsentKey)) {
+        telemetryConsent = prefs.getBool(_telemetryConsentKey) ?? false;
+        consentUpdatedAt = prefs.getString(_consentTimestampKey);
+        TelemetryService.instance.setTelemetryEnabled(telemetryConsent);
+      }
     } else {
       SharedPreferences.getInstance()
           .then((p) {
             _prefs = p;
             final saved = p.getString(_themePrefKey);
+            final savedLocale = p.getString(_localePrefKey);
+            final savedSelected = p.getBool(_localeSelectedPrefKey);
             if (saved != null) {
               _applyThemeString(saved);
+            }
+            if (savedLocale != null) {
+              _localeCode = savedLocale == 'hi' ? 'hi' : 'en';
+            }
+            if (savedSelected != null) {
+              _hasSelectedLanguage = savedSelected;
+            }
+            if (p.containsKey(_telemetryConsentKey)) {
+              telemetryConsent = p.getBool(_telemetryConsentKey) ?? false;
+              consentUpdatedAt = p.getString(_consentTimestampKey);
+              TelemetryService.instance.setTelemetryEnabled(telemetryConsent);
+            }
+            if (saved != null ||
+                savedLocale != null ||
+                savedSelected != null ||
+                p.containsKey(_telemetryConsentKey)) {
               notifyListeners();
             }
           })
@@ -351,14 +387,13 @@ class AppState extends ChangeNotifier {
           return;
         }
         if (!isDemoMode && isAuthenticated) {
-          final mergedById = <String, DemoBill>{
-            for (final b in bills) b.id: b,
-          };
+          final mergedById = <String, DemoBill>{for (final b in bills) b.id: b};
           for (final b in page1.items) {
             mergedById[b.id] = b;
           }
-          final merged = mergedById.values.toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          final merged =
+              mergedById.values.toList()
+                ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
           bills
             ..clear()
             ..addAll(merged);
@@ -386,8 +421,9 @@ class AppState extends ChangeNotifier {
           for (final e in page1.items) {
             mergedById[e.id] = e;
           }
-          final merged = mergedById.values.toList()
-            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          final merged =
+              mergedById.values.toList()
+                ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
           expenses
             ..clear()
             ..addAll(merged);
@@ -403,7 +439,8 @@ class AppState extends ChangeNotifier {
       }
 
       if (!isDemoMode && isAuthenticated) {
-        _isOffline = firestoreService.lastOperationWasOffline ||
+        _isOffline =
+            firestoreService.lastOperationWasOffline ||
             firestoreService.hasPendingWrites;
       }
     } catch (e) {
@@ -423,6 +460,35 @@ class AppState extends ChangeNotifier {
 
   ThemeMode _themeMode = ThemeMode.system;
   ThemeMode get themeMode => _themeMode;
+
+  static const String _localePrefKey = 'app_locale_code';
+  static const String _localeSelectedPrefKey = 'app_locale_selected';
+  String _localeCode = 'en';
+  bool _hasSelectedLanguage = false;
+  String get localeCode => _localeCode;
+  bool get hasSelectedLanguage => _hasSelectedLanguage;
+
+  void setLocale(String code) {
+    final normalized = code == 'hi' ? 'hi' : 'en';
+    if (_localeCode == normalized && _hasSelectedLanguage) return;
+    _localeCode = normalized;
+    _hasSelectedLanguage = true;
+    final prefs = _prefs;
+    if (prefs != null) {
+      prefs.setString(_localePrefKey, normalized);
+      prefs.setBool(_localeSelectedPrefKey, true);
+    } else {
+      SharedPreferences.getInstance()
+          .then((p) {
+            _prefs = p;
+            p.setString(_localePrefKey, normalized);
+            p.setBool(_localeSelectedPrefKey, true);
+          })
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
+
   void setThemeMode(ThemeMode mode) {
     if (_themeMode == mode) return;
     _themeMode = mode;
@@ -443,6 +509,38 @@ class AppState extends ChangeNotifier {
   bool notificationsEnabled = true;
   bool spendingSummaryEnabled = true;
   bool productUpdatesEnabled = false;
+
+  static const String currentPrivacyPolicyVersion = '2026-12-01';
+  static const String _telemetryConsentKey = 'privacy_telemetry_consent';
+  static const String _consentVersionKey = 'privacy_consent_version';
+  static const String _consentTimestampKey = 'privacy_consent_timestamp';
+  bool telemetryConsent = false;
+  String? consentUpdatedAt;
+
+  final NotificationService _notificationService;
+  String? _registeredFcmUid;
+
+  void setTelemetryConsent(bool value) {
+    telemetryConsent = value;
+    consentUpdatedAt = DateTime.now().toUtc().toIso8601String();
+    TelemetryService.instance.setTelemetryEnabled(value);
+    final prefs = _prefs;
+    if (prefs != null) {
+      prefs.setBool(_telemetryConsentKey, value);
+      prefs.setString(_consentVersionKey, currentPrivacyPolicyVersion);
+      prefs.setString(_consentTimestampKey, consentUpdatedAt!);
+    } else {
+      SharedPreferences.getInstance()
+          .then((p) {
+            _prefs = p;
+            p.setBool(_telemetryConsentKey, value);
+            p.setString(_consentVersionKey, currentPrivacyPolicyVersion);
+            p.setString(_consentTimestampKey, consentUpdatedAt!);
+          })
+          .catchError((_) {});
+    }
+    notifyListeners();
+  }
 
   final List<DemoBill> bills = <DemoBill>[];
   final List<ClaimedReceipt> claimedReceipts = <ClaimedReceipt>[];
@@ -507,6 +605,15 @@ class AppState extends ChangeNotifier {
 
     if (user == null) {
       if (_authenticationIntentActive) return;
+      final prevFcmUid = _registeredFcmUid;
+      _registeredFcmUid = null;
+      if (prevFcmUid != null && prevFcmUid.isNotEmpty) {
+        unawaited(
+          _notificationService
+              .unregisterTokenForUser(prevFcmUid)
+              .catchError((_) {}),
+        );
+      }
       _authenticationAttemptMethod = null;
       _restoreDemoState();
       page = 'splash';
@@ -672,7 +779,8 @@ class AppState extends ChangeNotifier {
             ..addAll(householdBundle.monthlyItems);
           _loadedMonthlyExpensesYear = now.year;
           _loadedMonthlyExpensesMonth = now.month;
-          _isOffline = firestoreService.lastOperationWasOffline ||
+          _isOffline =
+              firestoreService.lastOperationWasOffline ||
               firestoreService.hasPendingWrites;
           savedShops
             ..clear()
@@ -696,6 +804,17 @@ class AppState extends ChangeNotifier {
 
   void navigateAfterAuth() {
     if (isDemoMode || _explicitDemoSession) return;
+    final currentUid = auth?.currentUser?.uid;
+    if (currentUid != null &&
+        currentUid.isNotEmpty &&
+        _registeredFcmUid != currentUid) {
+      final prevUid = _registeredFcmUid;
+      _registeredFcmUid = currentUid;
+      if (prevUid != null && prevUid.isNotEmpty) {
+        unawaited(_notificationService.unregisterTokenForUser(prevUid));
+      }
+      unawaited(_notificationService.registerTokenForUser(currentUid));
+    }
     _navigationStack.clear();
     switch (profileStatus) {
       case CloudProfileStatus.loaded:
@@ -867,22 +986,19 @@ class AppState extends ChangeNotifier {
     final authEventGeneration = _authEventGeneration;
     final task = _cleanupAbandonedPhoneCredential(authInstance, pending);
     _phoneCredentialCleanupTask = task;
-    _phoneCredentialCleanupTimer = Timer(
-      _phoneCredentialCleanupNoticeAfter,
-      () {
-        if (_disposed ||
-            cleanupGeneration != _phoneCredentialCleanupGeneration ||
-            authEventGeneration != _authEventGeneration ||
-            !identical(_phoneCredentialCleanupTask, task) ||
-            _phoneCredentialCleanupUnderlyingResolved ||
-            !_authenticationCleanupRequired) {
-          return;
-        }
-        authenticationCleanupStatus =
-            'Your previous sign-in is still finishing. New sign-ins will be available when it completes.';
-        notifyListeners();
-      },
-    );
+    _phoneCredentialCleanupTimer = Timer(_phoneCredentialCleanupNoticeAfter, () {
+      if (_disposed ||
+          cleanupGeneration != _phoneCredentialCleanupGeneration ||
+          authEventGeneration != _authEventGeneration ||
+          !identical(_phoneCredentialCleanupTask, task) ||
+          _phoneCredentialCleanupUnderlyingResolved ||
+          !_authenticationCleanupRequired) {
+        return;
+      }
+      authenticationCleanupStatus =
+          'Your previous sign-in is still finishing. New sign-ins will be available when it completes.';
+      notifyListeners();
+    });
     unawaited(
       _completeAbandonedPhoneCredentialCleanup(task, cleanupGeneration),
     );
@@ -1052,8 +1168,7 @@ class AppState extends ChangeNotifier {
   }) async {
     if (_disposed || isSigningOut) return false;
     if (_authenticationIntentActive) {
-      if (isAuthenticationCleanupInProgress ||
-          _authenticationCleanupRequired) {
+      if (isAuthenticationCleanupInProgress || _authenticationCleanupRequired) {
         return false;
       }
       return _authenticationAttemptMethod == method &&
@@ -1268,6 +1383,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
 
     try {
+      final fcmUid = _registeredFcmUid ?? auth?.currentUser?.uid;
+      _registeredFcmUid = null;
+      if (fcmUid != null && fcmUid.isNotEmpty) {
+        try {
+          await _notificationService
+              .unregisterTokenForUser(fcmUid)
+              .timeout(const Duration(seconds: 3));
+        } catch (_) {}
+      }
       final authInstance = auth;
       final pendingPhoneCleanup = _phoneCredentialCleanupTask;
       if (pendingPhoneCleanup != null && !await pendingPhoneCleanup) {
@@ -1281,8 +1405,8 @@ class AppState extends ChangeNotifier {
       if (authInstance != null &&
           (authInstance.currentUser != null ||
               _authenticationCleanupRequired)) {
-        final targetUid = authInstance.currentUser?.uid ??
-            _authenticationCleanupTargetUid;
+        final targetUid =
+            authInstance.currentUser?.uid ?? _authenticationCleanupTargetUid;
         _authenticationCleanupTargetUid = targetUid;
         _authenticationCleanupRequired = true;
         await _signOutGoogleProviderIfNeeded(authInstance.currentUser);
@@ -1310,8 +1434,7 @@ class AppState extends ChangeNotifier {
       _authenticationCleanupTargetUid ??= auth?.currentUser?.uid;
       authenticationCleanupStatus =
           'The previous sign-in could not be closed. Retry cleanup before signing in again.';
-      signOutError =
-          'Could not sign out. Check your connection and try again.';
+      signOutError = 'Could not sign out. Check your connection and try again.';
       return false;
     } finally {
       if (_authEventGeneration == eventGeneration) {
@@ -1322,6 +1445,7 @@ class AppState extends ChangeNotifier {
   }
 
   void _clearCloudAccountState() {
+    _firestoreService?.clearPendingWrites();
     _retryableCloudBill = null;
     _retryableCloudExpense = null;
     _retryableHouseholdExpense = null;
@@ -1618,13 +1742,13 @@ class AppState extends ChangeNotifier {
   }
 
   bool _isNavigationRoot(String route) => const <String>{
-        'splash',
-        'authLoading',
-        'profileLoadError',
-        'login',
-        'customerHome',
-        'customerSetup',
-      }.contains(route);
+    'splash',
+    'authLoading',
+    'profileLoadError',
+    'login',
+    'customerHome',
+    'customerSetup',
+  }.contains(route);
 
   void setRootPage(String route) {
     _navigationStack.clear();
@@ -1690,9 +1814,10 @@ class AppState extends ChangeNotifier {
       return true;
     } catch (error) {
       if (_disposed || scope != _profilePhotoScope) return false;
-      profilePhotoError = error is FormatException
-          ? error.message
-          : 'Profile photo could not be saved. Please try again.';
+      profilePhotoError =
+          error is FormatException
+              ? error.message
+              : 'Profile photo could not be saved. Please try again.';
       return false;
     } finally {
       if (!_disposed && scope == _profilePhotoScope) {
@@ -1715,9 +1840,10 @@ class AppState extends ChangeNotifier {
       return true;
     } catch (error) {
       if (_disposed || scope != _profilePhotoScope) return false;
-      profilePhotoError = error is FormatException
-          ? error.message
-          : 'Profile photo could not be removed. Please try again.';
+      profilePhotoError =
+          error is FormatException
+              ? error.message
+              : 'Profile photo could not be removed. Please try again.';
       return false;
     } finally {
       if (!_disposed && scope == _profilePhotoScope) {
@@ -1814,18 +1940,20 @@ class AppState extends ChangeNotifier {
 
   double todayCollectedPayments({DateTime? now}) {
     final target = now ?? DateTime.now();
-    return shopBills.where((b) {
-      if (!b.isUdhaar) {
-        return isSameDay(b.createdAt, target);
-      }
-      if (b.isSettled) {
-        if (b.settledAt != null) {
-          return isSameDay(b.settledAt!, target);
-        }
-        return isSameDay(b.createdAt, target);
-      }
-      return false;
-    }).fold<double>(0, (sum, b) => sum + b.total);
+    return shopBills
+        .where((b) {
+          if (!b.isUdhaar) {
+            return isSameDay(b.createdAt, target);
+          }
+          if (b.isSettled) {
+            if (b.settledAt != null) {
+              return isSameDay(b.settledAt!, target);
+            }
+            return isSameDay(b.createdAt, target);
+          }
+          return false;
+        })
+        .fold<double>(0, (sum, b) => sum + b.total);
   }
 
   double monthlyGrossSales({DateTime? now}) {
@@ -1837,18 +1965,20 @@ class AppState extends ChangeNotifier {
 
   double monthlyCollectedPayments({DateTime? now}) {
     final target = now ?? DateTime.now();
-    return shopBills.where((b) {
-      if (!b.isUdhaar) {
-        return isSameMonth(b.createdAt, target);
-      }
-      if (b.isSettled) {
-        if (b.settledAt != null) {
-          return isSameMonth(b.settledAt!, target);
-        }
-        return isSameMonth(b.createdAt, target);
-      }
-      return false;
-    }).fold<double>(0, (sum, b) => sum + b.total);
+    return shopBills
+        .where((b) {
+          if (!b.isUdhaar) {
+            return isSameMonth(b.createdAt, target);
+          }
+          if (b.isSettled) {
+            if (b.settledAt != null) {
+              return isSameMonth(b.settledAt!, target);
+            }
+            return isSameMonth(b.createdAt, target);
+          }
+          return false;
+        })
+        .fold<double>(0, (sum, b) => sum + b.total);
   }
 
   void openBill(DemoBill bill) {
@@ -2338,8 +2468,9 @@ class AppState extends ChangeNotifier {
           );
         }
       }
-      final isPending =
-          firestoreService.isHouseholdExpensePendingSync(expense.id);
+      final isPending = firestoreService.isHouseholdExpensePendingSync(
+        expense.id,
+      );
       if (isPending) {
         lastNotice =
             'Household expense saved offline. Pending synchronization when online.';
@@ -2393,7 +2524,10 @@ class AppState extends ChangeNotifier {
   Future<void>? _expensesLoadFuture;
   bool _expensesLoadFutureIsAll = false;
 
-  Future<void> ensureBillsLoaded({bool loadAll = false, int pageSize = 50}) async {
+  Future<void> ensureBillsLoaded({
+    bool loadAll = false,
+    int pageSize = 50,
+  }) async {
     if (_disposed || isDemoMode || !isAuthenticated) {
       hasMoreBills = false;
       return;
@@ -2434,15 +2568,17 @@ class AppState extends ChangeNotifier {
         for (final b in page1.items) {
           mergedById[b.id] = b;
         }
-        final sorted = mergedById.values.toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        final sorted =
+            mergedById.values.toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         bills
           ..clear()
           ..addAll(sorted);
         _billsLoaded = true;
         _lastBillDoc = page1.lastDocument;
         hasMoreBills = page1.hasMore;
-        _isOffline = firestoreService.lastOperationWasOffline ||
+        _isOffline =
+            firestoreService.lastOperationWasOffline ||
             firestoreService.hasPendingWrites;
       }
 
@@ -2462,14 +2598,16 @@ class AppState extends ChangeNotifier {
         for (final b in nextPage.items) {
           mergedById[b.id] = b;
         }
-        final sorted = mergedById.values.toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        final sorted =
+            mergedById.values.toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         bills
           ..clear()
           ..addAll(sorted);
         _lastBillDoc = nextPage.lastDocument;
         hasMoreBills = nextPage.hasMore;
-        _isOffline = firestoreService.lastOperationWasOffline ||
+        _isOffline =
+            firestoreService.lastOperationWasOffline ||
             firestoreService.hasPendingWrites;
       }
     } catch (e) {
@@ -2528,14 +2666,16 @@ class AppState extends ChangeNotifier {
       for (final b in page.items) {
         mergedById[b.id] = b;
       }
-      final sorted = mergedById.values.toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final sorted =
+          mergedById.values.toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       bills
         ..clear()
         ..addAll(sorted);
       _lastBillDoc = page.lastDocument;
       hasMoreBills = page.hasMore;
-      _isOffline = firestoreService.lastOperationWasOffline ||
+      _isOffline =
+          firestoreService.lastOperationWasOffline ||
           firestoreService.hasPendingWrites;
       return true;
     } catch (_) {
@@ -2597,15 +2737,17 @@ class AppState extends ChangeNotifier {
         for (final e in page1.items) {
           mergedById[e.id] = e;
         }
-        final sorted = mergedById.values.toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        final sorted =
+            mergedById.values.toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         expenses
           ..clear()
           ..addAll(sorted);
         _expensesLoaded = true;
         _lastExpenseDoc = page1.lastDocument;
         hasMoreExpenses = page1.hasMore;
-        _isOffline = firestoreService.lastOperationWasOffline ||
+        _isOffline =
+            firestoreService.lastOperationWasOffline ||
             firestoreService.hasPendingWrites;
       }
 
@@ -2627,14 +2769,16 @@ class AppState extends ChangeNotifier {
         for (final e in nextPage.items) {
           mergedById[e.id] = e;
         }
-        final sorted = mergedById.values.toList()
-          ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        final sorted =
+            mergedById.values.toList()
+              ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         expenses
           ..clear()
           ..addAll(sorted);
         _lastExpenseDoc = nextPage.lastDocument;
         hasMoreExpenses = nextPage.hasMore;
-        _isOffline = firestoreService.lastOperationWasOffline ||
+        _isOffline =
+            firestoreService.lastOperationWasOffline ||
             firestoreService.hasPendingWrites;
       }
     } catch (e) {
@@ -2695,14 +2839,16 @@ class AppState extends ChangeNotifier {
       for (final e in page.items) {
         mergedById[e.id] = e;
       }
-      final sorted = mergedById.values.toList()
-        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      final sorted =
+          mergedById.values.toList()
+            ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
       expenses
         ..clear()
         ..addAll(sorted);
       _lastExpenseDoc = page.lastDocument;
       hasMoreExpenses = page.hasMore;
-      _isOffline = firestoreService.lastOperationWasOffline ||
+      _isOffline =
+          firestoreService.lastOperationWasOffline ||
           firestoreService.hasPendingWrites;
       return true;
     } catch (_) {
@@ -2852,7 +2998,7 @@ class AppState extends ChangeNotifier {
   bool get isRefreshingHouseholdExpenses => _isRefreshingHouseholdExpenses;
 
   Future<({HouseholdExpensePage page, List<HouseholdExpense> monthlyItems})?>
-      _loadHouseholdPageAndCurrentMonth({
+  _loadHouseholdPageAndCurrentMonth({
     required DateTime now,
     required bool Function() isStillValid,
   }) async {
@@ -2873,8 +3019,9 @@ class AppState extends ChangeNotifier {
     // Case A: Fewer than 50 total documents -> entire collection is already in
     // pageResult.items; derive monthly aggregate in memory without extra queries.
     if (!pageResult.hasMore) {
-      final monthly = pageResult.items.where(isInCurrentMonth).toList()
-        ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+      final monthly =
+          pageResult.items.where(isInCurrentMonth).toList()
+            ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
       return (page: pageResult, monthlyItems: monthly);
     }
 
@@ -2893,8 +3040,9 @@ class AppState extends ChangeNotifier {
       for (final e in expenseDateMatches) {
         merged[e.id] = e;
       }
-      final monthly = merged.values.where(isInCurrentMonth).toList()
-        ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
+      final monthly =
+          merged.values.where(isInCurrentMonth).toList()
+            ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
       return (page: pageResult, monthlyItems: monthly);
     }
 
@@ -2936,7 +3084,8 @@ class AppState extends ChangeNotifier {
       _loadedMonthlyExpensesYear = now.year;
       _loadedMonthlyExpensesMonth = now.month;
       cloudError = null;
-      _isOffline = firestoreService.lastOperationWasOffline ||
+      _isOffline =
+          firestoreService.lastOperationWasOffline ||
           firestoreService.hasPendingWrites;
       notifyListeners();
     } catch (e) {
@@ -2972,11 +3121,12 @@ class AppState extends ChangeNotifier {
       final now = DateTime.now();
       final bundle = await _loadHouseholdPageAndCurrentMonth(
         now: now,
-        isStillValid: () =>
-            !_disposed &&
-            !isSigningOut &&
-            uid != null &&
-            _isCurrentAuthenticatedSession(uid, authGeneration),
+        isStillValid:
+            () =>
+                !_disposed &&
+                !isSigningOut &&
+                uid != null &&
+                _isCurrentAuthenticatedSession(uid, authGeneration),
       );
       if (bundle == null) {
         return;
@@ -2992,7 +3142,8 @@ class AppState extends ChangeNotifier {
       _loadedMonthlyExpensesYear = now.year;
       _loadedMonthlyExpensesMonth = now.month;
       cloudError = null;
-      _isOffline = firestoreService.lastOperationWasOffline ||
+      _isOffline =
+          firestoreService.lastOperationWasOffline ||
           firestoreService.hasPendingWrites;
       notifyListeners();
     } catch (e) {
@@ -3397,7 +3548,8 @@ class AppState extends ChangeNotifier {
       }
       final isPending = firestoreService.isExpensePendingSync(expense.id);
       if (isPending) {
-        lastNotice = 'Expense saved offline. Pending synchronization when online.';
+        lastNotice =
+            'Expense saved offline. Pending synchronization when online.';
         _isOffline = true;
       } else {
         if (!lastNotice.contains('synchronized')) {
@@ -3515,11 +3667,12 @@ class AppState extends ChangeNotifier {
     final newName = name.trim().isEmpty ? customerName : name.trim();
     final newEmail = email.trim();
     final newCity = location.trim().isEmpty ? city : location.trim();
-    final newMobile = updateMobileNumber
-        ? (mobileNumber == null || mobileNumber.trim().isEmpty
-            ? ''
-            : formatPhoneNumber(mobileNumber))
-        : profileMobileNumber;
+    final newMobile =
+        updateMobileNumber
+            ? (mobileNumber == null || mobileNumber.trim().isEmpty
+                ? ''
+                : formatPhoneNumber(mobileNumber))
+            : profileMobileNumber;
     if (updateMobileNumber &&
         mobileNumber != null &&
         mobileNumber.trim().isNotEmpty &&
@@ -4071,14 +4224,16 @@ class AppState extends ChangeNotifier {
   String mapAuthException(dynamic e) => _mapAuthException(e);
 
   DeletionAuthProvider get deletionAuthProvider {
-    if (isDemoMode || _explicitDemoSession) return DeletionAuthProvider.unsupported;
+    if (isDemoMode || _explicitDemoSession) {
+      return DeletionAuthProvider.unsupported;
+    }
     final user = auth?.currentUser;
     if (user == null) return DeletionAuthProvider.unsupported;
 
     final providers = user.providerData.map((p) => p.providerId).toSet();
     final phone = user.phoneNumber?.trim() ?? '';
-    final hasPhone = phone.isNotEmpty ||
-        providers.contains(PhoneAuthProvider.PROVIDER_ID);
+    final hasPhone =
+        phone.isNotEmpty || providers.contains(PhoneAuthProvider.PROVIDER_ID);
     final hasGoogle = providers.contains(GoogleAuthProvider.PROVIDER_ID);
 
     if (user.providerData.isNotEmpty) {
@@ -4287,7 +4442,8 @@ class AppState extends ChangeNotifier {
       );
     } on FirebaseAuthException catch (e) {
       deletionError =
-          e.message ?? 'SMS re-authentication failed. Check your code and try again.';
+          e.message ??
+          'SMS re-authentication failed. Check your code and try again.';
       return false;
     } catch (e) {
       deletionError = 'Account deletion failed: $e';

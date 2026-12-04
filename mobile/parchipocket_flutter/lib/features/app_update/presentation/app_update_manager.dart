@@ -359,11 +359,10 @@ class AppUpdateManager extends ChangeNotifier {
     final path = prefs?.getString(_pendingPathKey);
     if (path != null) {
       final updateDir = await _platform.updateDirectory();
-      final canonicalDir =
-          (await updateDir.exists()
-                  ? await updateDir.resolveSymbolicLinks()
-                  : updateDir.absolute.path)
-              .replaceAll('\\', '/');
+      final canonicalDir = (await updateDir.exists()
+              ? await updateDir.resolveSymbolicLinks()
+              : updateDir.absolute.path)
+          .replaceAll('\\', '/');
       final file = File(path);
       if (await file.exists()) {
         final canonicalFile = (await file.resolveSymbolicLinks()).replaceAll(

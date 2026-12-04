@@ -32,67 +32,72 @@ void main() {
       expect(expense.effectiveDate.toUtc(), createdDate);
     });
 
-    test('deserializes modern document with all correction and void fields', () {
-      final createdDate = DateTime.utc(2026, 10, 10, 9, 0);
-      final customExpenseDate = DateTime.utc(2026, 10, 8, 18, 0);
-      final updateDate = DateTime.utc(2026, 10, 11, 10, 0);
-      final voidDate = DateTime.utc(2026, 10, 12, 12, 0);
+    test(
+      'deserializes modern document with all correction and void fields',
+      () {
+        final createdDate = DateTime.utc(2026, 10, 10, 9, 0);
+        final customExpenseDate = DateTime.utc(2026, 10, 8, 18, 0);
+        final updateDate = DateTime.utc(2026, 10, 11, 10, 0);
+        final voidDate = DateTime.utc(2026, 10, 12, 12, 0);
 
-      final modernMap = <String, dynamic>{
-        'id': 'exp_mod_002',
-        'title': 'Atta 10kg',
-        'category': 'Groceries',
-        'amount': 420.0,
-        'createdAt': Timestamp.fromDate(createdDate),
-        'source': 'voice',
-        'expenseDate': Timestamp.fromDate(customExpenseDate),
-        'isVoided': true,
-        'voidedAt': Timestamp.fromDate(voidDate),
-        'voidReason': 'Accidental duplicate entry',
-        'updatedAt': Timestamp.fromDate(updateDate),
-        'history': <Map<String, dynamic>>[
-          {
-            'title': 'Atta 5kg',
-            'category': 'Groceries',
-            'amount': 210.0,
-            'expenseDate': Timestamp.fromDate(DateTime.utc(2026, 10, 8, 17, 0)),
-          },
-          {
-            'title': 'Atta 10kg',
-            'category': 'Groceries',
-            'amount': 400.0,
-            'expenseDate': Timestamp.fromDate(customExpenseDate),
-            'modifiedAt': Timestamp.fromDate(updateDate),
-          },
-        ],
-      };
+        final modernMap = <String, dynamic>{
+          'id': 'exp_mod_002',
+          'title': 'Atta 10kg',
+          'category': 'Groceries',
+          'amount': 420.0,
+          'createdAt': Timestamp.fromDate(createdDate),
+          'source': 'voice',
+          'expenseDate': Timestamp.fromDate(customExpenseDate),
+          'isVoided': true,
+          'voidedAt': Timestamp.fromDate(voidDate),
+          'voidReason': 'Accidental duplicate entry',
+          'updatedAt': Timestamp.fromDate(updateDate),
+          'history': <Map<String, dynamic>>[
+            {
+              'title': 'Atta 5kg',
+              'category': 'Groceries',
+              'amount': 210.0,
+              'expenseDate': Timestamp.fromDate(
+                DateTime.utc(2026, 10, 8, 17, 0),
+              ),
+            },
+            {
+              'title': 'Atta 10kg',
+              'category': 'Groceries',
+              'amount': 400.0,
+              'expenseDate': Timestamp.fromDate(customExpenseDate),
+              'modifiedAt': Timestamp.fromDate(updateDate),
+            },
+          ],
+        };
 
-      final expense = HouseholdExpense.fromMap(modernMap);
+        final expense = HouseholdExpense.fromMap(modernMap);
 
-      expect(expense.id, 'exp_mod_002');
-      expect(expense.title, 'Atta 10kg');
-      expect(expense.category, 'Groceries');
-      expect(expense.amount, 420.0);
-      expect(expense.createdAt.toUtc(), createdDate);
-      expect(expense.source, 'voice');
-      expect(expense.expenseDate!.toUtc(), customExpenseDate);
-      expect(expense.effectiveDate.toUtc(), customExpenseDate);
-      expect(expense.isVoided, isTrue);
-      expect(expense.voidedAt!.toUtc(), voidDate);
-      expect(expense.voidReason, 'Accidental duplicate entry');
-      expect(expense.updatedAt!.toUtc(), updateDate);
-      expect(expense.history.length, 2);
+        expect(expense.id, 'exp_mod_002');
+        expect(expense.title, 'Atta 10kg');
+        expect(expense.category, 'Groceries');
+        expect(expense.amount, 420.0);
+        expect(expense.createdAt.toUtc(), createdDate);
+        expect(expense.source, 'voice');
+        expect(expense.expenseDate!.toUtc(), customExpenseDate);
+        expect(expense.effectiveDate.toUtc(), customExpenseDate);
+        expect(expense.isVoided, isTrue);
+        expect(expense.voidedAt!.toUtc(), voidDate);
+        expect(expense.voidReason, 'Accidental duplicate entry');
+        expect(expense.updatedAt!.toUtc(), updateDate);
+        expect(expense.history.length, 2);
 
-      final snapshot1 = expense.history[0];
-      expect(snapshot1.title, 'Atta 5kg');
-      expect(snapshot1.amount, 210.0);
-      expect(snapshot1.modifiedAt, isNull);
+        final snapshot1 = expense.history[0];
+        expect(snapshot1.title, 'Atta 5kg');
+        expect(snapshot1.amount, 210.0);
+        expect(snapshot1.modifiedAt, isNull);
 
-      final snapshot2 = expense.history[1];
-      expect(snapshot2.title, 'Atta 10kg');
-      expect(snapshot2.amount, 400.0);
-      expect(snapshot2.modifiedAt!.toUtc(), updateDate);
-    });
+        final snapshot2 = expense.history[1];
+        expect(snapshot2.title, 'Atta 10kg');
+        expect(snapshot2.amount, 400.0);
+        expect(snapshot2.modifiedAt!.toUtc(), updateDate);
+      },
+    );
 
     test('parses ISO8601 string dates when timestamps are strings', () {
       final map = <String, dynamic>{

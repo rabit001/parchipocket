@@ -31,3 +31,9 @@
 # Mobile Scanner plugin (uses MLKit Vision and CameraX)
 -keep class dev.steenbakker.mobile_scanner.** { *; }
 -dontwarn com.google.mlkit.**
+
+# Flutter Local Notifications plugin (uses Gson reflection for scheduled/notification models)
+-keep class com.dexterous.** { *; }
+-keepclassmembers class com.dexterous.** { *; }
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken

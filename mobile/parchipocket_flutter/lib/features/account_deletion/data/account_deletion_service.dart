@@ -12,10 +12,10 @@ class AccountDeletionService {
     FirebaseAppCheck? appCheck,
     String? functionsUrl,
     HttpClient? httpClient,
-  })  : _auth = auth,
-        _appCheck = appCheck,
-        _customFunctionsUrl = functionsUrl,
-        _httpClient = httpClient;
+  }) : _auth = auth,
+       _appCheck = appCheck,
+       _customFunctionsUrl = functionsUrl,
+       _httpClient = httpClient;
 
   final FirebaseAuth? _auth;
   final FirebaseAppCheck? _appCheck;
@@ -41,7 +41,8 @@ class AccountDeletionService {
     if (envUrl.isNotEmpty) {
       return envUrl;
     }
-    const useEmulator = bool.fromEnvironment('PP_USE_EMULATOR') ||
+    const useEmulator =
+        bool.fromEnvironment('PP_USE_EMULATOR') ||
         bool.fromEnvironment('USE_FIREBASE_EMULATOR');
     if (useEmulator) {
       if (Platform.isAndroid) {
@@ -66,7 +67,8 @@ class AccountDeletionService {
     final currentUser = auth.currentUser;
     if (currentUser == null) {
       throw StateError(
-          'Authentication required: No active user session found to delete.');
+        'Authentication required: No active user session found to delete.',
+      );
     }
 
     // Force refresh ID token to ensure auth_time is up to date
@@ -102,7 +104,9 @@ class AccountDeletionService {
 
       // Account deletion can process a large receipt history. Bound the wait,
       // while leaving time for the backend's maximum execution window.
-      final response = await request.close().timeout(const Duration(minutes: 10));
+      final response = await request.close().timeout(
+        const Duration(minutes: 10),
+      );
       final responseBody = await response
           .transform(utf8.decoder)
           .join()
@@ -113,7 +117,8 @@ class AccountDeletionService {
         jsonResponse = jsonDecode(responseBody) as Map<String, dynamic>;
       } catch (e) {
         throw StateError(
-            'Invalid response from deletion service (${response.statusCode}): $responseBody');
+          'Invalid response from deletion service (${response.statusCode}): $responseBody',
+        );
       }
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -123,7 +128,8 @@ class AccountDeletionService {
         return jsonResponse;
       } else {
         final errorMap = jsonResponse['error'] as Map<String, dynamic>?;
-        final message = errorMap?['message'] as String? ??
+        final message =
+            errorMap?['message'] as String? ??
             'Account deletion failed with status ${response.statusCode}';
         throw StateError(message);
       }
