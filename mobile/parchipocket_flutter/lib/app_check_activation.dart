@@ -1,18 +1,16 @@
 import 'package:firebase_app_check/firebase_app_check.dart';
 
-typedef AppCheckProviders = ({
-  AndroidProvider android,
-  AppleProvider apple,
-});
+typedef AppCheckProviders = ({AndroidProvider android, AppleProvider apple});
 
 /// Selects debug providers for development and attestation providers for
 /// release builds. No debug token is stored in application source.
-AppCheckProviders appCheckProvidersFor({required bool debugMode}) => debugMode
-    ? (android: AndroidProvider.debug, apple: AppleProvider.debug)
-    : (
-        android: AndroidProvider.playIntegrity,
-        apple: AppleProvider.deviceCheck
-      );
+AppCheckProviders appCheckProvidersFor({required bool debugMode}) =>
+    debugMode
+        ? (android: AndroidProvider.debug, apple: AppleProvider.debug)
+        : (
+          android: AndroidProvider.playIntegrity,
+          apple: AppleProvider.deviceCheck,
+        );
 
 /// Activates Firebase App Check without preventing application startup.
 ///
@@ -29,9 +27,10 @@ Future<bool> activateAppCheckSafely({
     return true;
   } catch (error) {
     if (debugMode) {
-      final safeError = error is FirebaseException
-          ? '${error.runtimeType}, code=${error.code}'
-          : error.runtimeType.toString();
+      final safeError =
+          error is FirebaseException
+              ? '${error.runtimeType}, code=${error.code}'
+              : error.runtimeType.toString();
       debugLog(
         'Firebase App Check activation failed ($safeError). Verify the app registration and configured attestation provider.',
       );
@@ -39,7 +38,6 @@ Future<bool> activateAppCheckSafely({
     return false;
   }
 }
-
 
 /// Returns a non-empty App Check token or fails closed.
 ///

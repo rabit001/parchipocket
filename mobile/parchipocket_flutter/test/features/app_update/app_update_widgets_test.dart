@@ -160,74 +160,75 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('startup prompt waits for navigation and Later defers it for the current launch', (
-    tester,
-  ) async {
-    var ready = false;
-    var openUpdates = 0;
-    Widget buildHost({AppUpdateManager? hostManager}) => MaterialApp(
-      home: AppUpdatePromptHost(
-        manager: hostManager ?? manager,
-        navigationReady: ready,
-        onOpenUpdates: () => openUpdates++,
-        child: const Scaffold(body: Text('First screen')),
-      ),
-    );
-
-    await tester.pumpWidget(buildHost());
-    await tester.pumpAndSettle();
-    expect(find.text('Download & Install'), findsNothing);
-
-    // Navigation becomes ready: dialog displays all required elements
-    ready = true;
-    await tester.pumpWidget(buildHost());
-    await tester.pumpAndSettle();
-    expect(find.text('ParchiPocket 0.1.3 is available'), findsOneWidget);
-    expect(find.text('Improved household expense tracking.'), findsOneWidget);
-    expect(find.text('Download & Install'), findsOneWidget);
-    expect(find.text('Later'), findsOneWidget);
-
-    // Tapping Later dismisses dialog
-    await tester.tap(find.text('Later'));
-    await tester.pumpAndSettle();
-
-    expect(openUpdates, 0);
-    expect(manager.isPromptDismissedForSession, isTrue);
-    expect(manager.shouldShowAutomaticPrompt, isFalse);
-    expect(find.text('Download & Install'), findsNothing);
-
-    // Returning from background during the same launch does not reopen prompt
-    await manager.onAppResumed();
-    await tester.pumpWidget(buildHost());
-    await tester.pumpAndSettle();
-    expect(find.text('Download & Install'), findsNothing);
-
-    // Next fresh app launch with same available update displays prompt again
-    final freshManager = AppUpdateManager(
-      releaseRepository: repository,
-      downloader: downloader,
-      platform: platform,
-      preferences: await SharedPreferences.getInstance(),
-      isAndroid: true,
-    );
-    addTearDown(freshManager.dispose);
-
-    await freshManager.checkAutomatically();
-    await tester.pumpWidget(
-      MaterialApp(
+  testWidgets(
+    'startup prompt waits for navigation and Later defers it for the current launch',
+    (tester) async {
+      var ready = false;
+      var openUpdates = 0;
+      Widget buildHost({AppUpdateManager? hostManager}) => MaterialApp(
         home: AppUpdatePromptHost(
-          key: const ValueKey<String>('fresh-launch-host'),
-          manager: freshManager,
-          navigationReady: true,
+          manager: hostManager ?? manager,
+          navigationReady: ready,
           onOpenUpdates: () => openUpdates++,
-          child: const Scaffold(body: Text('Second launch screen')),
+          child: const Scaffold(body: Text('First screen')),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Download & Install'), findsOneWidget);
-    expect(find.text('Later'), findsOneWidget);
-  });
+      );
+
+      await tester.pumpWidget(buildHost());
+      await tester.pumpAndSettle();
+      expect(find.text('Download & Install'), findsNothing);
+
+      // Navigation becomes ready: dialog displays all required elements
+      ready = true;
+      await tester.pumpWidget(buildHost());
+      await tester.pumpAndSettle();
+      expect(find.text('ParchiPocket 0.1.3 is available'), findsOneWidget);
+      expect(find.text('Improved household expense tracking.'), findsOneWidget);
+      expect(find.text('Download & Install'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
+
+      // Tapping Later dismisses dialog
+      await tester.tap(find.text('Later'));
+      await tester.pumpAndSettle();
+
+      expect(openUpdates, 0);
+      expect(manager.isPromptDismissedForSession, isTrue);
+      expect(manager.shouldShowAutomaticPrompt, isFalse);
+      expect(find.text('Download & Install'), findsNothing);
+
+      // Returning from background during the same launch does not reopen prompt
+      await manager.onAppResumed();
+      await tester.pumpWidget(buildHost());
+      await tester.pumpAndSettle();
+      expect(find.text('Download & Install'), findsNothing);
+
+      // Next fresh app launch with same available update displays prompt again
+      final freshManager = AppUpdateManager(
+        releaseRepository: repository,
+        downloader: downloader,
+        platform: platform,
+        preferences: await SharedPreferences.getInstance(),
+        isAndroid: true,
+      );
+      addTearDown(freshManager.dispose);
+
+      await freshManager.checkAutomatically();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: AppUpdatePromptHost(
+            key: const ValueKey<String>('fresh-launch-host'),
+            manager: freshManager,
+            navigationReady: true,
+            onOpenUpdates: () => openUpdates++,
+            child: const Scaffold(body: Text('Second launch screen')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Download & Install'), findsOneWidget);
+      expect(find.text('Later'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'no update available opens app normally without any update prompt',

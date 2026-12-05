@@ -76,21 +76,24 @@ void main() {
     },
   );
 
-  test('automatic checks run on fresh launch even when previous check was recent', () async {
-    expect(await manager.checkAutomatically(), isTrue);
-    expect(repository.calls, 1);
-    expect(
-      (await SharedPreferences.getInstance()).getInt(
-        'app_update.beta.last_success_ms',
-      ),
-      now.millisecondsSinceEpoch,
-    );
+  test(
+    'automatic checks run on fresh launch even when previous check was recent',
+    () async {
+      expect(await manager.checkAutomatically(), isTrue);
+      expect(repository.calls, 1);
+      expect(
+        (await SharedPreferences.getInstance()).getInt(
+          'app_update.beta.last_success_ms',
+        ),
+        now.millisecondsSinceEpoch,
+      );
 
-    // Only 10 minutes later (well under 24 hours) - fresh check still queries GitHub
-    now = now.add(const Duration(minutes: 10));
-    expect(await manager.checkAutomatically(), isTrue);
-    expect(repository.calls, 2);
-  });
+      // Only 10 minutes later (well under 24 hours) - fresh check still queries GitHub
+      now = now.add(const Duration(minutes: 10));
+      expect(await manager.checkAutomatically(), isTrue);
+      expect(repository.calls, 2);
+    },
+  );
 
   test(
     'Later dismisses prompt for current launch and does not persist 7-day deferral',
@@ -227,7 +230,9 @@ void main() {
   test(
     'surfaces installer failure and keeps a verified APK available for retry',
     () async {
-      platform.installError = const FileSystemException('installer unavailable');
+      platform.installError = const FileSystemException(
+        'installer unavailable',
+      );
       await manager.checkForUpdates();
       await manager.downloadAndInstall();
 

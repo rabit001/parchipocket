@@ -28,9 +28,9 @@ class PaginatedMockFirestoreService extends FirestoreService {
 
   @override
   Future<Map<String, dynamic>?> loadUserProfile() async => <String, dynamic>{
-        'role': 'customer',
-        'name': 'Test User',
-      };
+    'role': 'customer',
+    'name': 'Test User',
+  };
 
   @override
   Future<List<DemoBill>> loadBills() async => <DemoBill>[];
@@ -42,7 +42,8 @@ class PaginatedMockFirestoreService extends FirestoreService {
   Future<Set<String>> loadSavedShops() async => <String>{};
 
   @override
-  Future<List<ClaimedReceipt>> loadClaimedReceipts() async => <ClaimedReceipt>[];
+  Future<List<ClaimedReceipt>> loadClaimedReceipts() async =>
+      <ClaimedReceipt>[];
 
   @override
   Future<List<HouseholdExpense>> loadHouseholdExpenses() async => allExpenses;
@@ -55,10 +56,10 @@ class PaginatedMockFirestoreService extends FirestoreService {
     int? limit,
   }) async {
     return allExpenses.where((e) {
-      if (e.isVoided) return false;
-      final effective = e.effectiveDate;
-      return !effective.isBefore(startDate) && effective.isBefore(endDate);
-    }).toList()
+        if (e.isVoided) return false;
+        final effective = e.effectiveDate;
+        return !effective.isBefore(startDate) && effective.isBefore(endDate);
+      }).toList()
       ..sort((a, b) => b.effectiveDate.compareTo(a.effectiveDate));
   }
 
@@ -106,9 +107,10 @@ class PaginatedMockFirestoreService extends FirestoreService {
       );
     }
 
-    final endIndex = (startIndex + limit < allExpenses.length)
-        ? startIndex + limit
-        : allExpenses.length;
+    final endIndex =
+        (startIndex + limit < allExpenses.length)
+            ? startIndex + limit
+            : allExpenses.length;
     final pageItems = allExpenses.sublist(startIndex, endIndex);
     final hasMore = endIndex < allExpenses.length;
     final lastDoc =
@@ -155,7 +157,9 @@ void main() {
   group('Household Expense Query Pagination & Dashboard Calculations', () {
     test('Empty results handle cleanly without errors', () async {
       final auth = PaginationTestAuth();
-      final service = PaginatedMockFirestoreService(allExpenses: <HouseholdExpense>[]);
+      final service = PaginatedMockFirestoreService(
+        allExpenses: <HouseholdExpense>[],
+      );
       final state = AppState(auth: auth)..firestoreService = service;
 
       auth.emitUser(PaginationMockUser());
@@ -179,7 +183,11 @@ void main() {
           title: 'Item $i',
           category: 'Groceries',
           amount: 100.0,
-          createdAt: DateTime(now.year, now.month - 1, 1).subtract(Duration(days: i)),
+          createdAt: DateTime(
+            now.year,
+            now.month - 1,
+            1,
+          ).subtract(Duration(days: i)),
         ),
       );
 
@@ -200,41 +208,48 @@ void main() {
       state.dispose();
     });
 
-    test('Loading subsequent pages appends older records without duplicates', () async {
-      final now = DateTime.now();
-      final items = List<HouseholdExpense>.generate(
-        80,
-        (i) => HouseholdExpense(
-          id: 'exp-$i',
-          title: 'Item $i',
-          category: 'Vegetables',
-          amount: 50.0,
-          createdAt: DateTime(now.year, now.month - 1, 1).subtract(Duration(days: i)),
-        ),
-      );
+    test(
+      'Loading subsequent pages appends older records without duplicates',
+      () async {
+        final now = DateTime.now();
+        final items = List<HouseholdExpense>.generate(
+          80,
+          (i) => HouseholdExpense(
+            id: 'exp-$i',
+            title: 'Item $i',
+            category: 'Vegetables',
+            amount: 50.0,
+            createdAt: DateTime(
+              now.year,
+              now.month - 1,
+              1,
+            ).subtract(Duration(days: i)),
+          ),
+        );
 
-      final auth = PaginationTestAuth();
-      final service = PaginatedMockFirestoreService(allExpenses: items);
-      final state = AppState(auth: auth)..firestoreService = service;
+        final auth = PaginationTestAuth();
+        final service = PaginatedMockFirestoreService(allExpenses: items);
+        final state = AppState(auth: auth)..firestoreService = service;
 
-      auth.emitUser(PaginationMockUser());
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
+        auth.emitUser(PaginationMockUser());
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
 
-      expect(state.householdExpenses.length, 50);
-      expect(state.hasMoreHouseholdExpenses, isTrue);
+        expect(state.householdExpenses.length, 50);
+        expect(state.hasMoreHouseholdExpenses, isTrue);
 
-      final loadedMore = await state.loadMoreHouseholdExpenses(pageSize: 50);
-      expect(loadedMore, isTrue);
-      expect(state.householdExpenses.length, 80);
-      expect(state.hasMoreHouseholdExpenses, isFalse);
+        final loadedMore = await state.loadMoreHouseholdExpenses(pageSize: 50);
+        expect(loadedMore, isTrue);
+        expect(state.householdExpenses.length, 80);
+        expect(state.hasMoreHouseholdExpenses, isFalse);
 
-      final idSet = state.householdExpenses.map((e) => e.id).toSet();
-      expect(idSet.length, 80);
+        final idSet = state.householdExpenses.map((e) => e.id).toSet();
+        expect(idSet.length, 80);
 
-      await auth.close();
-      state.dispose();
-    });
+        await auth.close();
+        state.dispose();
+      },
+    );
 
     test('Strict descending date order is preserved across pages', () async {
       final now = DateTime.now();
@@ -245,7 +260,11 @@ void main() {
           title: 'Item $i',
           category: 'Dairy',
           amount: 40.0,
-          createdAt: DateTime(now.year, now.month - 1, 15).subtract(Duration(hours: i * 3)),
+          createdAt: DateTime(
+            now.year,
+            now.month - 1,
+            15,
+          ).subtract(Duration(hours: i * 3)),
         ),
       );
 
@@ -274,49 +293,67 @@ void main() {
       state.dispose();
     });
 
-    test('Dashboard totals remain 100% accurate across multiple pages in current month', () async {
-      final now = DateTime.now();
-      final currentMonthExpenses = List<HouseholdExpense>.generate(
-        75,
-        (i) => HouseholdExpense(
-          id: 'curr-$i',
-          title: 'Current month item $i',
-          category: 'Groceries',
-          amount: 100.0,
-          createdAt: DateTime(now.year, now.month, 1, 12, 0).add(Duration(minutes: i * 5)),
-        ),
-      )..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    test(
+      'Dashboard totals remain 100% accurate across multiple pages in current month',
+      () async {
+        final now = DateTime.now();
+        final currentMonthExpenses = List<HouseholdExpense>.generate(
+          75,
+          (i) => HouseholdExpense(
+            id: 'curr-$i',
+            title: 'Current month item $i',
+            category: 'Groceries',
+            amount: 100.0,
+            createdAt: DateTime(
+              now.year,
+              now.month,
+              1,
+              12,
+              0,
+            ).add(Duration(minutes: i * 5)),
+          ),
+        )..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-      final prevMonthExpenses = List<HouseholdExpense>.generate(
-        20,
-        (i) => HouseholdExpense(
-          id: 'prev-$i',
-          title: 'Prev month item $i',
-          category: 'Transport',
-          amount: 50.0,
-          createdAt: DateTime(now.year, now.month - 1, 10, 10, 0).add(Duration(minutes: i * 5)),
-        ),
-      )..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+        final prevMonthExpenses = List<HouseholdExpense>.generate(
+          20,
+          (i) => HouseholdExpense(
+            id: 'prev-$i',
+            title: 'Prev month item $i',
+            category: 'Transport',
+            amount: 50.0,
+            createdAt: DateTime(
+              now.year,
+              now.month - 1,
+              10,
+              10,
+              0,
+            ).add(Duration(minutes: i * 5)),
+          ),
+        )..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
-      final allExpenses = <HouseholdExpense>[...currentMonthExpenses, ...prevMonthExpenses];
+        final allExpenses = <HouseholdExpense>[
+          ...currentMonthExpenses,
+          ...prevMonthExpenses,
+        ];
 
-      final auth = PaginationTestAuth();
-      final service = PaginatedMockFirestoreService(allExpenses: allExpenses);
-      final state = AppState(auth: auth)..firestoreService = service;
+        final auth = PaginationTestAuth();
+        final service = PaginatedMockFirestoreService(allExpenses: allExpenses);
+        final state = AppState(auth: auth)..firestoreService = service;
 
-      auth.emitUser(PaginationMockUser());
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
+        auth.emitUser(PaginationMockUser());
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
 
-      // Daily Log stays bounded to initial 50-item page while monthly aggregate
-      // includes all 75 current-month records.
-      expect(state.householdExpenses.length, 50);
-      expect(state.hasMoreHouseholdExpenses, isTrue);
-      expect(state.monthlyHouseholdExpenses.length, 75);
-      expect(state.spentThisMonth, 7500.0);
+        // Daily Log stays bounded to initial 50-item page while monthly aggregate
+        // includes all 75 current-month records.
+        expect(state.householdExpenses.length, 50);
+        expect(state.hasMoreHouseholdExpenses, isTrue);
+        expect(state.monthlyHouseholdExpenses.length, 75);
+        expect(state.spentThisMonth, 7500.0);
 
-      await auth.close();
-      state.dispose();
-    });
+        await auth.close();
+        state.dispose();
+      },
+    );
   });
 }

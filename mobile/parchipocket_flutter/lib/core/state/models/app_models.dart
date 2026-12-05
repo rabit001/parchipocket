@@ -6,15 +6,18 @@ enum CloudProfileStatus { unknown, loading, loaded, missing, failed }
 
 extension UserRoleLabel on UserRole {
   String get label => switch (this) {
-        UserRole.customer => 'Home & Family',
-        UserRole.shopOwner => 'Shop Owner',
-        UserRole.streetVendor => 'Street Vendor',
-      };
+    UserRole.customer => 'Home & Family',
+    UserRole.shopOwner => 'Shop Owner',
+    UserRole.streetVendor => 'Street Vendor',
+  };
 }
 
 class BillLine {
-  BillLine(
-      {required this.name, required this.quantity, required this.unitPrice});
+  BillLine({
+    required this.name,
+    required this.quantity,
+    required this.unitPrice,
+  });
 
   final String name;
   final int quantity;

@@ -41,14 +41,16 @@ void main() {
       expect(result.category, 'Dairy');
     });
 
-    test('uses the stated price when the phrase includes quantity and price',
-        () {
-      final result = parseHouseholdExpense('1 kilo doodh 60 rupaye ka liya');
+    test(
+      'uses the stated price when the phrase includes quantity and price',
+      () {
+        final result = parseHouseholdExpense('1 kilo doodh 60 rupaye ka liya');
 
-      expect(result.amount, 60);
-      expect(result.title, '1 kilo doodh');
-      expect(result.category, 'Dairy');
-    });
+        expect(result.amount, 60);
+        expect(result.title, '1 kilo doodh');
+        expect(result.category, 'Dairy');
+      },
+    );
 
     test('keeps the amount missing when speech does not include a price', () {
       final result = parseHouseholdExpense('Maine doodh kharida');
@@ -58,14 +60,16 @@ void main() {
       expect(result.category, 'Dairy');
     });
 
-    test('leaves unknown purchases in Other instead of guessing a category',
-        () {
-      final result = parseHouseholdExpense('₹125 decorative vase');
+    test(
+      'leaves unknown purchases in Other instead of guessing a category',
+      () {
+        final result = parseHouseholdExpense('₹125 decorative vase');
 
-      expect(result.amount, 125);
-      expect(result.title.toLowerCase(), 'decorative vase');
-      expect(result.category, 'Other');
-    });
+        expect(result.amount, 125);
+        expect(result.title.toLowerCase(), 'decorative vase');
+        expect(result.category, 'Other');
+      },
+    );
 
     test('does not silently save or persist anything', () {
       final result = parseHouseholdExpense('₹40 bread');

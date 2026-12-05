@@ -52,7 +52,9 @@ class FakeReceiptDocRef extends Fake
   final Map<String, FakeReceiptDocSnapshot> receiptStore;
 
   @override
-  Future<DocumentSnapshot<Map<String, dynamic>>> get([GetOptions? options]) async {
+  Future<DocumentSnapshot<Map<String, dynamic>>> get([
+    GetOptions? options,
+  ]) async {
     return receiptStore[billId] ?? FakeReceiptDocSnapshot(exists: false);
   }
 }
@@ -96,10 +98,7 @@ class FakeClaimIndexCollection extends Fake
 
 class FakeUserDocRef extends Fake
     implements DocumentReference<Map<String, dynamic>> {
-  FakeUserDocRef({
-    required this.indexDocs,
-    required this.receiptStore,
-  });
+  FakeUserDocRef({required this.indexDocs, required this.receiptStore});
 
   final List<QueryDocumentSnapshot<Map<String, dynamic>>> indexDocs;
   final Map<String, FakeReceiptDocSnapshot> receiptStore;
@@ -181,211 +180,236 @@ void main() {
       expect(results, isEmpty);
     });
 
-    test('Multiple receipts load in bounded parallel batches and sort descending by claimedAt', () async {
-      const receiptCount = 25;
-      final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
-      final receiptStore = <String, FakeReceiptDocSnapshot>{};
+    test(
+      'Multiple receipts load in bounded parallel batches and sort descending by claimedAt',
+      () async {
+        const receiptCount = 25;
+        final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[];
+        final receiptStore = <String, FakeReceiptDocSnapshot>{};
 
-      for (var i = 0; i < receiptCount; i++) {
-        final billId = 'bill-$i';
-        indexDocs.add(FakeQueryDocSnapshot(<String, dynamic>{
-          'ownerUid': 'seller-1',
-          'sourceBillId': billId,
-        }));
+        for (var i = 0; i < receiptCount; i++) {
+          final billId = 'bill-$i';
+          indexDocs.add(
+            FakeQueryDocSnapshot(<String, dynamic>{
+              'ownerUid': 'seller-1',
+              'sourceBillId': billId,
+            }),
+          );
 
-        final claimedTime = DateTime(2026, 10, 1, 10, 0).add(Duration(hours: i));
-        receiptStore[billId] = FakeReceiptDocSnapshot(
-          exists: true,
-          docData: <String, dynamic>{
+          final claimedTime = DateTime(
+            2026,
+            10,
+            1,
+            10,
+            0,
+          ).add(Duration(hours: i));
+          receiptStore[billId] = FakeReceiptDocSnapshot(
+            exists: true,
+            docData: <String, dynamic>{
+              'receipt': <String, dynamic>{
+                'id': billId,
+                'store': 'Kirana Store',
+                'paymentMode': 'Cash',
+                'createdAt': Timestamp.fromDate(claimedTime),
+                'items': <dynamic>[
+                  <String, dynamic>{
+                    'name': 'Atta',
+                    'quantity': 1,
+                    'unitPrice': 250.0,
+                  },
+                ],
+              },
+              'claimedAt': Timestamp.fromDate(claimedTime),
+            },
+          );
+        }
+
+        final userDoc = FakeUserDocRef(
+          indexDocs: indexDocs,
+          receiptStore: receiptStore,
+        );
+        final service = FirestoreService(
+          firestore: FakeFirestore(userDoc),
+          auth: FakeReceiptAuth(FakeAuthUser()),
+        );
+
+        final results = await service.loadClaimedReceipts();
+        expect(results.length, receiptCount);
+
+        // Verify strict descending ordering by claimedAt
+        for (var i = 0; i < results.length - 1; i++) {
+          final current = results[i].claimedAt;
+          final next = results[i + 1].claimedAt;
+          expect(
+            current.isAfter(next) || current.isAtSameMomentAs(next),
+            isTrue,
+          );
+        }
+        expect(results.first.sourceBillId, 'bill-24');
+        expect(results.last.sourceBillId, 'bill-0');
+      },
+    );
+
+    test(
+      'Direct index deserialization loads receipts without secondary reads',
+      () async {
+        final claimedTime = DateTime(2026, 10, 5, 12, 0);
+        final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[
+          FakeQueryDocSnapshot(<String, dynamic>{
+            'ownerUid': 'seller-fast',
+            'sourceBillId': 'bill-direct',
             'receipt': <String, dynamic>{
-              'id': billId,
-              'store': 'Kirana Store',
-              'paymentMode': 'Cash',
+              'id': 'bill-direct',
+              'store': 'Direct Store',
+              'paymentMode': 'UPI',
               'createdAt': Timestamp.fromDate(claimedTime),
               'items': <dynamic>[
                 <String, dynamic>{
-                  'name': 'Atta',
-                  'quantity': 1,
-                  'unitPrice': 250.0,
-                }
+                  'name': 'Milk',
+                  'quantity': 2,
+                  'unitPrice': 30.0,
+                },
               ],
             },
             'claimedAt': Timestamp.fromDate(claimedTime),
-          },
+          }),
+        ];
+
+        // Empty receiptStore proves zero secondary reads are attempted
+        final userDoc = FakeUserDocRef(
+          indexDocs: indexDocs,
+          receiptStore: <String, FakeReceiptDocSnapshot>{},
         );
-      }
+        final service = FirestoreService(
+          firestore: FakeFirestore(userDoc),
+          auth: FakeReceiptAuth(FakeAuthUser()),
+        );
 
-      final userDoc = FakeUserDocRef(
-        indexDocs: indexDocs,
-        receiptStore: receiptStore,
-      );
-      final service = FirestoreService(
-        firestore: FakeFirestore(userDoc),
-        auth: FakeReceiptAuth(FakeAuthUser()),
-      );
+        final results = await service.loadClaimedReceipts();
+        expect(results.length, 1);
+        expect(results.first.ownerUid, 'seller-fast');
+        expect(results.first.sourceBillId, 'bill-direct');
+        expect(results.first.bill.store, 'Direct Store');
+        expect(results.first.bill.items.length, 1);
+        expect(results.first.bill.items.first.name, 'Milk');
+        expect(results.first.bill.items.first.quantity, 2);
+        expect(results.first.bill.items.first.unitPrice, 30.0);
+      },
+    );
 
-      final results = await service.loadClaimedReceipts();
-      expect(results.length, receiptCount);
-
-      // Verify strict descending ordering by claimedAt
-      for (var i = 0; i < results.length - 1; i++) {
-        final current = results[i].claimedAt;
-        final next = results[i + 1].claimedAt;
-        expect(current.isAfter(next) || current.isAtSameMomentAs(next), isTrue);
-      }
-      expect(results.first.sourceBillId, 'bill-24');
-      expect(results.last.sourceBillId, 'bill-0');
-    });
-
-    test('Direct index deserialization loads receipts without secondary reads', () async {
-      final claimedTime = DateTime(2026, 10, 5, 12, 0);
-      final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[
-        FakeQueryDocSnapshot(<String, dynamic>{
-          'ownerUid': 'seller-fast',
-          'sourceBillId': 'bill-direct',
-          'receipt': <String, dynamic>{
-            'id': 'bill-direct',
-            'store': 'Direct Store',
-            'paymentMode': 'UPI',
-            'createdAt': Timestamp.fromDate(claimedTime),
-            'items': <dynamic>[
-              <String, dynamic>{
-                'name': 'Milk',
-                'quantity': 2,
-                'unitPrice': 30.0,
-              }
-            ],
-          },
-          'claimedAt': Timestamp.fromDate(claimedTime),
-        }),
-      ];
-
-      // Empty receiptStore proves zero secondary reads are attempted
-      final userDoc = FakeUserDocRef(
-        indexDocs: indexDocs,
-        receiptStore: <String, FakeReceiptDocSnapshot>{},
-      );
-      final service = FirestoreService(
-        firestore: FakeFirestore(userDoc),
-        auth: FakeReceiptAuth(FakeAuthUser()),
-      );
-
-      final results = await service.loadClaimedReceipts();
-      expect(results.length, 1);
-      expect(results.first.ownerUid, 'seller-fast');
-      expect(results.first.sourceBillId, 'bill-direct');
-      expect(results.first.bill.store, 'Direct Store');
-      expect(results.first.bill.items.length, 1);
-      expect(results.first.bill.items.first.name, 'Milk');
-      expect(results.first.bill.items.first.quantity, 2);
-      expect(results.first.bill.items.first.unitPrice, 30.0);
-    });
-
-    test('Malformed or missing receipt fields in index are skipped gracefully', () async {
-      final validTime = DateTime(2026, 10, 5, 12, 0);
-      final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[
-        // Corrupted 1: Missing ownerUid
-        FakeQueryDocSnapshot(<String, dynamic>{
-          'sourceBillId': 'bill-1',
-          'receipt': <String, dynamic>{},
-          'claimedAt': Timestamp.fromDate(validTime),
-        }),
-        // Corrupted 2: Malformed receipt item shape
-        FakeQueryDocSnapshot(<String, dynamic>{
-          'ownerUid': 'seller-1',
-          'sourceBillId': 'bill-2',
-          'receipt': <String, dynamic>{
-            'id': 'bill-2',
-            'store': 'Store',
-            'paymentMode': 'Cash',
-            'createdAt': Timestamp.fromDate(validTime),
-            'items': 'not-a-list',
-          },
-          'claimedAt': Timestamp.fromDate(validTime),
-        }),
-        // Valid item
-        FakeQueryDocSnapshot(<String, dynamic>{
-          'ownerUid': 'seller-1',
-          'sourceBillId': 'bill-3',
-          'receipt': <String, dynamic>{
-            'id': 'bill-3',
-            'store': 'Good Store',
-            'paymentMode': 'Cash',
-            'createdAt': Timestamp.fromDate(validTime),
-            'items': <dynamic>[
-              <String, dynamic>{
-                'name': 'Bread',
-                'quantity': 1,
-                'unitPrice': 40.0,
-              }
-            ],
-          },
-          'claimedAt': Timestamp.fromDate(validTime),
-        }),
-      ];
-
-      final userDoc = FakeUserDocRef(
-        indexDocs: indexDocs,
-        receiptStore: <String, FakeReceiptDocSnapshot>{},
-      );
-      final service = FirestoreService(
-        firestore: FakeFirestore(userDoc),
-        auth: FakeReceiptAuth(FakeAuthUser()),
-      );
-
-      final results = await service.loadClaimedReceipts();
-      expect(results.length, 1);
-      expect(results.first.sourceBillId, 'bill-3');
-    });
-
-    test('Missing receipt copy throws ReceiptClaimException with specific notice', () async {
-      final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[
-        FakeQueryDocSnapshot(<String, dynamic>{
-          'ownerUid': 'seller-1',
-          'sourceBillId': 'bill-existing',
-        }),
-        FakeQueryDocSnapshot(<String, dynamic>{
-          'ownerUid': 'seller-1',
-          'sourceBillId': 'bill-missing',
-        }),
-      ];
-
-      final receiptStore = <String, FakeReceiptDocSnapshot>{
-        'bill-existing': FakeReceiptDocSnapshot(
-          exists: true,
-          docData: <String, dynamic>{
+    test(
+      'Malformed or missing receipt fields in index are skipped gracefully',
+      () async {
+        final validTime = DateTime(2026, 10, 5, 12, 0);
+        final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[
+          // Corrupted 1: Missing ownerUid
+          FakeQueryDocSnapshot(<String, dynamic>{
+            'sourceBillId': 'bill-1',
+            'receipt': <String, dynamic>{},
+            'claimedAt': Timestamp.fromDate(validTime),
+          }),
+          // Corrupted 2: Malformed receipt item shape
+          FakeQueryDocSnapshot(<String, dynamic>{
+            'ownerUid': 'seller-1',
+            'sourceBillId': 'bill-2',
             'receipt': <String, dynamic>{
-              'id': 'bill-existing',
+              'id': 'bill-2',
               'store': 'Store',
               'paymentMode': 'Cash',
-              'createdAt': Timestamp.now(),
-              'items': <dynamic>[],
+              'createdAt': Timestamp.fromDate(validTime),
+              'items': 'not-a-list',
             },
-            'claimedAt': Timestamp.now(),
-          },
-        ),
-        'bill-missing': FakeReceiptDocSnapshot(exists: false),
-      };
+            'claimedAt': Timestamp.fromDate(validTime),
+          }),
+          // Valid item
+          FakeQueryDocSnapshot(<String, dynamic>{
+            'ownerUid': 'seller-1',
+            'sourceBillId': 'bill-3',
+            'receipt': <String, dynamic>{
+              'id': 'bill-3',
+              'store': 'Good Store',
+              'paymentMode': 'Cash',
+              'createdAt': Timestamp.fromDate(validTime),
+              'items': <dynamic>[
+                <String, dynamic>{
+                  'name': 'Bread',
+                  'quantity': 1,
+                  'unitPrice': 40.0,
+                },
+              ],
+            },
+            'claimedAt': Timestamp.fromDate(validTime),
+          }),
+        ];
 
-      final userDoc = FakeUserDocRef(
-        indexDocs: indexDocs,
-        receiptStore: receiptStore,
-      );
-      final service = FirestoreService(
-        firestore: FakeFirestore(userDoc),
-        auth: FakeReceiptAuth(FakeAuthUser()),
-      );
+        final userDoc = FakeUserDocRef(
+          indexDocs: indexDocs,
+          receiptStore: <String, FakeReceiptDocSnapshot>{},
+        );
+        final service = FirestoreService(
+          firestore: FakeFirestore(userDoc),
+          auth: FakeReceiptAuth(FakeAuthUser()),
+        );
 
-      expect(
-        () async => await service.loadClaimedReceipts(),
-        throwsA(
-          isA<ReceiptClaimException>().having(
-            (e) => e.message,
-            'message',
-            contains('A saved receipt copy is missing. Contact support before retrying this claim.'),
+        final results = await service.loadClaimedReceipts();
+        expect(results.length, 1);
+        expect(results.first.sourceBillId, 'bill-3');
+      },
+    );
+
+    test(
+      'Missing receipt copy throws ReceiptClaimException with specific notice',
+      () async {
+        final indexDocs = <QueryDocumentSnapshot<Map<String, dynamic>>>[
+          FakeQueryDocSnapshot(<String, dynamic>{
+            'ownerUid': 'seller-1',
+            'sourceBillId': 'bill-existing',
+          }),
+          FakeQueryDocSnapshot(<String, dynamic>{
+            'ownerUid': 'seller-1',
+            'sourceBillId': 'bill-missing',
+          }),
+        ];
+
+        final receiptStore = <String, FakeReceiptDocSnapshot>{
+          'bill-existing': FakeReceiptDocSnapshot(
+            exists: true,
+            docData: <String, dynamic>{
+              'receipt': <String, dynamic>{
+                'id': 'bill-existing',
+                'store': 'Store',
+                'paymentMode': 'Cash',
+                'createdAt': Timestamp.now(),
+                'items': <dynamic>[],
+              },
+              'claimedAt': Timestamp.now(),
+            },
           ),
-        ),
-      );
-    });
+          'bill-missing': FakeReceiptDocSnapshot(exists: false),
+        };
+
+        final userDoc = FakeUserDocRef(
+          indexDocs: indexDocs,
+          receiptStore: receiptStore,
+        );
+        final service = FirestoreService(
+          firestore: FakeFirestore(userDoc),
+          auth: FakeReceiptAuth(FakeAuthUser()),
+        );
+
+        expect(
+          () async => await service.loadClaimedReceipts(),
+          throwsA(
+            isA<ReceiptClaimException>().having(
+              (e) => e.message,
+              'message',
+              contains(
+                'A saved receipt copy is missing. Contact support before retrying this claim.',
+              ),
+            ),
+          ),
+        );
+      },
+    );
   });
 }

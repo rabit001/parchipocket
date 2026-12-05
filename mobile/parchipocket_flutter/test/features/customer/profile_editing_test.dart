@@ -51,20 +51,19 @@ class _TestImagePicker extends Fake implements ImagePicker {
     int? imageQuality,
     CameraDevice preferredCameraDevice = CameraDevice.rear,
     bool requestFullMetadata = true,
-  }) async =>
-      nextImage;
+  }) async => nextImage;
 }
 
-class _FakeAccountDeletionService extends Fake implements AccountDeletionService {
+class _FakeAccountDeletionService extends Fake
+    implements AccountDeletionService {
   @override
   Future<Map<String, dynamic>> invokeDeletion({
     bool skipFreshnessCheckForTest = false,
-  }) async =>
-      <String, dynamic>{
-        'success': true,
-        'completed': true,
-        'message': 'Account and data deleted.',
-      };
+  }) async => <String, dynamic>{
+    'success': true,
+    'completed': true,
+    'message': 'Account and data deleted.',
+  };
 }
 
 void main() {
@@ -231,13 +230,15 @@ void main() {
         documentsDirectory: () async => tempDir,
       );
 
-      final file1 = File('${tempDir.path}/first.jpg')..writeAsBytesSync([1, 2, 3]);
+      final file1 = File('${tempDir.path}/first.jpg')
+        ..writeAsBytesSync([1, 2, 3]);
       picker.nextImage = XFile(file1.path, name: 'first.jpg');
       final path1 = await store.pickAndPersist('user123');
       expect(path1, isNotNull);
       expect(File(path1!).existsSync(), isTrue);
 
-      final file2 = File('${tempDir.path}/second.png')..writeAsBytesSync([4, 5, 6]);
+      final file2 = File('${tempDir.path}/second.png')
+        ..writeAsBytesSync([4, 5, 6]);
       picker.nextImage = XFile(file2.path, name: 'second.png');
       final path2 = await store.pickAndPersist('user123');
       expect(path2, isNotNull);
@@ -268,13 +269,15 @@ void main() {
         documentsDirectory: () async => tempDir,
       );
 
-      final file1 = File('${tempDir.path}/first.jpg')..writeAsBytesSync([1, 2, 3]);
+      final file1 = File('${tempDir.path}/first.jpg')
+        ..writeAsBytesSync([1, 2, 3]);
       picker.nextImage = XFile(file1.path, name: 'first.jpg');
       final path1 = await store.pickAndPersist('user123');
       expect(path1, isNotNull);
       expect(File(path1!).existsSync(), isTrue);
 
-      final file2 = File('${tempDir.path}/unsupported.gif')..writeAsBytesSync([4, 5, 6]);
+      final file2 = File('${tempDir.path}/unsupported.gif')
+        ..writeAsBytesSync([4, 5, 6]);
       picker.nextImage = XFile(file2.path, name: 'unsupported.gif');
       await expectLater(
         store.pickAndPersist('user123'),
@@ -293,14 +296,15 @@ void main() {
     store.savedPhotos['target_user'] = 'path/to/target.jpg';
     store.savedPhotos['other_user'] = 'path/to/other.jpg';
 
-    final state = AppState(
-      profilePhotoStore: store,
-      accountDeletionService: _FakeAccountDeletionService(),
-    )
-      ..auth = _FakeFirebaseAuth('target_user')
-      ..isDemoMode = false
-      ..profilePhotoPath = 'path/to/target.jpg'
-      ..deletionVerificationId = 'test-verification-id';
+    final state =
+        AppState(
+            profilePhotoStore: store,
+            accountDeletionService: _FakeAccountDeletionService(),
+          )
+          ..auth = _FakeFirebaseAuth('target_user')
+          ..isDemoMode = false
+          ..profilePhotoPath = 'path/to/target.jpg'
+          ..deletionVerificationId = 'test-verification-id';
 
     final deleted = await state.deleteAccountWithOtp('123456');
     expect(deleted, isTrue);
@@ -309,27 +313,32 @@ void main() {
     state.dispose();
   });
 
-  test('ordinary sign-out does not accidentally delete the stored photo', () async {
-    final store = _FakeProfilePhotoStore();
-    store.savedPhotos['signed_in_user'] = 'path/to/saved.jpg';
+  test(
+    'ordinary sign-out does not accidentally delete the stored photo',
+    () async {
+      final store = _FakeProfilePhotoStore();
+      store.savedPhotos['signed_in_user'] = 'path/to/saved.jpg';
 
-    final state = AppState(profilePhotoStore: store)
-      ..auth = _FakeFirebaseAuth('signed_in_user')
-      ..isDemoMode = false
-      ..profilePhotoPath = 'path/to/saved.jpg';
+      final state =
+          AppState(profilePhotoStore: store)
+            ..auth = _FakeFirebaseAuth('signed_in_user')
+            ..isDemoMode = false
+            ..profilePhotoPath = 'path/to/saved.jpg';
 
-    await state.signOut();
-    expect(store.savedPhotos['signed_in_user'], 'path/to/saved.jpg');
+      await state.signOut();
+      expect(store.savedPhotos['signed_in_user'], 'path/to/saved.jpg');
 
-    // Re-signing in restores the photo
-    final reopened = AppState(profilePhotoStore: store)
-      ..auth = _FakeFirebaseAuth('signed_in_user')
-      ..isDemoMode = false;
-    await reopened.loadProfilePhoto();
-    expect(reopened.profilePhotoPath, 'path/to/saved.jpg');
-    reopened.dispose();
-    state.dispose();
-  });
+      // Re-signing in restores the photo
+      final reopened =
+          AppState(profilePhotoStore: store)
+            ..auth = _FakeFirebaseAuth('signed_in_user')
+            ..isDemoMode = false;
+      await reopened.loadProfilePhoto();
+      expect(reopened.profilePhotoPath, 'path/to/saved.jpg');
+      reopened.dispose();
+      state.dispose();
+    },
+  );
 
   testWidgets(
     'Remove Photo action confirms before removing and restores fallback',
@@ -337,9 +346,10 @@ void main() {
       final store = _FakeProfilePhotoStore();
       store.savedPhotos['demo'] = 'local/custom_photo.jpg';
 
-      final state = AppState(profilePhotoStore: store)
-        ..profilePhotoPath = 'local/custom_photo.jpg'
-        ..page = 'customerProfile';
+      final state =
+          AppState(profilePhotoStore: store)
+            ..profilePhotoPath = 'local/custom_photo.jpg'
+            ..page = 'customerProfile';
       addTearDown(state.dispose);
 
       await tester.pumpWidget(
@@ -348,21 +358,34 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      final removeButton = find.byKey(const ValueKey('profile-photo-remove-action'));
+      final removeButton = find.byKey(
+        const ValueKey('profile-photo-remove-action'),
+      );
       expect(removeButton, findsOneWidget);
       expect(find.text('Change photo'), findsOneWidget);
 
       // Tap remove photo -> dialog appears
       await tester.tap(removeButton);
       await tester.pumpAndSettle();
-      expect(find.text('Remove photo'), findsNWidgets(2)); // Button label + dialog title
-      expect(find.text('Are you sure you want to remove your custom profile photo from this device?'), findsOneWidget);
+      expect(
+        find.text('Remove photo'),
+        findsNWidgets(2),
+      ); // Button label + dialog title
+      expect(
+        find.text(
+          'Are you sure you want to remove your custom profile photo from this device?',
+        ),
+        findsOneWidget,
+      );
 
       // Cancel dialog -> photo is preserved
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(state.profilePhotoPath, 'local/custom_photo.jpg');
-      expect(find.byKey(const ValueKey('profile-photo-remove-action')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('profile-photo-remove-action')),
+        findsOneWidget,
+      );
 
       // Tap remove photo again and confirm
       await tester.tap(removeButton);
@@ -373,20 +396,25 @@ void main() {
       // Custom photo removed, button gone, Add photo restored
       expect(state.profilePhotoPath, isNull);
       expect(store.savedPhotos.containsKey('demo'), isFalse);
-      expect(find.byKey(const ValueKey('profile-photo-remove-action')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('profile-photo-remove-action')),
+        findsNothing,
+      );
       expect(find.text('Add photo'), findsOneWidget);
     },
   );
 
   test('Remove Photo failure preserves photo and reports error', () async {
-    final store = _FakeProfilePhotoStore()
-      ..savedPhotos['user123'] = 'local/photo.jpg'
-      ..clearError = const FormatException('Filesystem lock error.');
+    final store =
+        _FakeProfilePhotoStore()
+          ..savedPhotos['user123'] = 'local/photo.jpg'
+          ..clearError = const FormatException('Filesystem lock error.');
 
-    final state = AppState(profilePhotoStore: store)
-      ..auth = _FakeFirebaseAuth('user123')
-      ..isDemoMode = false
-      ..profilePhotoPath = 'local/photo.jpg';
+    final state =
+        AppState(profilePhotoStore: store)
+          ..auth = _FakeFirebaseAuth('user123')
+          ..isDemoMode = false
+          ..profilePhotoPath = 'local/photo.jpg';
 
     final removed = await state.removeProfilePhoto();
     expect(removed, isFalse);
@@ -396,42 +424,51 @@ void main() {
     state.dispose();
   });
 
-  testWidgets(
-    'Google profile image and demo mode fallbacks work correctly',
-    (tester) async {
-      // 1. Google user with photoURL and no custom photo
-      final googleState = AppState(profilePhotoStore: _FakeProfilePhotoStore())
-        ..auth = _FakeFirebaseAuth('google_user', photoURL: 'https://example.com/avatar.jpg')
-        ..isDemoMode = false
-        ..page = 'customerProfile';
-      addTearDown(googleState.dispose);
+  testWidgets('Google profile image and demo mode fallbacks work correctly', (
+    tester,
+  ) async {
+    // 1. Google user with photoURL and no custom photo
+    final googleState =
+        AppState(profilePhotoStore: _FakeProfilePhotoStore())
+          ..auth = _FakeFirebaseAuth(
+            'google_user',
+            photoURL: 'https://example.com/avatar.jpg',
+          )
+          ..isDemoMode = false
+          ..page = 'customerProfile';
+    addTearDown(googleState.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(home: CustomerProfileScreen(state: googleState)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpWidget(
+      MaterialApp(home: CustomerProfileScreen(state: googleState)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.byType(Image), findsOneWidget);
-      expect(find.text('Add photo'), findsOneWidget);
-      expect(find.byKey(const ValueKey('profile-photo-remove-action')), findsNothing);
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Add photo'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('profile-photo-remove-action')),
+      findsNothing,
+    );
 
-      // 2. Demo mode with no custom photo -> shows initials 'RM'
-      final demoState = AppState(profilePhotoStore: _FakeProfilePhotoStore())
-        ..page = 'customerProfile';
-      addTearDown(demoState.dispose);
+    // 2. Demo mode with no custom photo -> shows initials 'RM'
+    final demoState = AppState(profilePhotoStore: _FakeProfilePhotoStore())
+      ..page = 'customerProfile';
+    addTearDown(demoState.dispose);
 
-      await tester.pumpWidget(
-        MaterialApp(home: CustomerProfileScreen(state: demoState)),
-      );
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+    await tester.pumpWidget(
+      MaterialApp(home: CustomerProfileScreen(state: demoState)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
 
-      expect(find.text('RM'), findsOneWidget);
-      expect(find.text('Add photo'), findsOneWidget);
-      expect(find.byKey(const ValueKey('profile-photo-remove-action')), findsNothing);
-    },
-  );
+    expect(find.text('RM'), findsOneWidget);
+    expect(find.text('Add photo'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('profile-photo-remove-action')),
+      findsNothing,
+    );
+  });
 }
 
 class _FakeFirebaseAuth extends Fake implements FirebaseAuth {
@@ -463,8 +500,9 @@ class _FakeFirebaseUser extends Fake implements User {
   String? get phoneNumber => '+919876543210';
 
   @override
-  Future<UserCredential> reauthenticateWithCredential(AuthCredential credential) async =>
-      _FakeUserCredential(this);
+  Future<UserCredential> reauthenticateWithCredential(
+    AuthCredential credential,
+  ) async => _FakeUserCredential(this);
 }
 
 class _FakeUserCredential extends Fake implements UserCredential {
