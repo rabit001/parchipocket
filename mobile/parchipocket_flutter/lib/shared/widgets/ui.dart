@@ -120,7 +120,26 @@ class PpScaffold extends StatelessWidget {
                 )
                 : null,
         title: titleWidget ?? Text(title),
-        actions: trailing == null ? null : <Widget>[trailing!],
+        actions:
+            trailing != null
+                ? <Widget>[trailing!]
+                : bottomNav
+                ? <Widget>[
+                  IconButton(
+                    key: const ValueKey<String>('appbar-profile-button'),
+                    tooltip: 'Profile',
+                    icon: const Icon(Icons.account_circle_outlined, size: 26),
+                    onPressed:
+                        () => state.go(
+                          state.role == UserRole.customer
+                              ? 'customerProfile'
+                              : state.role == UserRole.shopOwner
+                              ? 'shopSettings'
+                              : 'vendorProfile',
+                        ),
+                  ),
+                ]
+                : null,
       ),
       body: SafeArea(
         top: false,

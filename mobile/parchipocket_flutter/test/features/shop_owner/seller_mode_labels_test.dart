@@ -18,8 +18,9 @@ class _SignedInAuth extends Fake implements FirebaseAuth {
 
 void main() {
   group('Shop owner mode labels', () {
-    testWidgets('demo mode keeps local demo status and disclaimer',
-        (tester) async {
+    testWidgets('demo mode keeps local demo status and disclaimer', (
+      tester,
+    ) async {
       final state = AppState();
       await tester.pumpWidget(MaterialApp(home: ShopHomeScreen(state: state)));
 
@@ -35,19 +36,24 @@ void main() {
       state.dispose();
     });
 
-    testWidgets('authenticated cloud mode does not show demo-only claims',
-        (tester) async {
-      final state = AppState()
-        ..isDemoMode = false
-        ..auth = _SignedInAuth();
+    testWidgets('authenticated cloud mode does not show demo-only claims', (
+      tester,
+    ) async {
+      final state =
+          AppState()
+            ..isDemoMode = false
+            ..auth = _SignedInAuth();
       await tester.pumpWidget(MaterialApp(home: ShopHomeScreen(state: state)));
 
       expect(
-          find.text('Shop owner account · Signed in to cloud'), findsOneWidget);
+        find.text('Shop owner account · Signed in to cloud'),
+        findsOneWidget,
+      );
       expect(find.text('0 recorded bills in your account'), findsOneWidget);
       expect(find.textContaining('not synced to a server'), findsNothing);
-      final cloudNotice =
-          find.textContaining('after Firestore confirms the save');
+      final cloudNotice = find.textContaining(
+        'after Firestore confirms the save',
+      );
       await tester.scrollUntilVisible(
         cloudNotice,
         250,
@@ -61,32 +67,45 @@ void main() {
   group('Street vendor mode labels', () {
     testWidgets('demo mode identifies local demo receipts', (tester) async {
       final state = AppState();
-      await tester
-          .pumpWidget(MaterialApp(home: VendorHomeScreen(state: state)));
+      await tester.pumpWidget(
+        MaterialApp(home: VendorHomeScreen(state: state)),
+      );
 
       expect(
-          find.text('Quick mode · Street vendor · Demo mode'), findsOneWidget);
+        find.text('Quick mode · Street vendor · Demo mode'),
+        findsOneWidget,
+      );
       expect(find.text('0 demo receipts'), findsOneWidget);
-      expect(find.textContaining('Figures are demo/local data only.'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Figures are demo/local data only.'),
+        findsOneWidget,
+      );
       state.dispose();
     });
 
-    testWidgets('authenticated cloud mode identifies account receipts',
-        (tester) async {
-      final state = AppState()
-        ..isDemoMode = false
-        ..auth = _SignedInAuth();
-      await tester
-          .pumpWidget(MaterialApp(home: VendorHomeScreen(state: state)));
+    testWidgets('authenticated cloud mode identifies account receipts', (
+      tester,
+    ) async {
+      final state =
+          AppState()
+            ..isDemoMode = false
+            ..auth = _SignedInAuth();
+      await tester.pumpWidget(
+        MaterialApp(home: VendorHomeScreen(state: state)),
+      );
 
-      expect(find.text('Street vendor account · Signed in to cloud'),
-          findsOneWidget);
+      expect(
+        find.text('Street vendor account · Signed in to cloud'),
+        findsOneWidget,
+      );
       expect(find.text('0 recorded receipts in your account'), findsOneWidget);
-      expect(find.textContaining('Figures are demo/local data only.'),
-          findsNothing);
-      final cloudNotice =
-          find.textContaining('after Firestore confirms the save');
+      expect(
+        find.textContaining('Figures are demo/local data only.'),
+        findsNothing,
+      );
+      final cloudNotice = find.textContaining(
+        'after Firestore confirms the save',
+      );
       await tester.scrollUntilVisible(
         cloudNotice,
         250,
@@ -100,8 +119,9 @@ void main() {
   group('Create bill mode notice', () {
     testWidgets('demo mode explains receipt is local', (tester) async {
       final state = AppState();
-      await tester
-          .pumpWidget(MaterialApp(home: CreateBillScreen(state: state)));
+      await tester.pumpWidget(
+        MaterialApp(home: CreateBillScreen(state: state)),
+      );
 
       final demoNotice = find.textContaining('local demo state');
       await tester.scrollUntilVisible(
@@ -114,14 +134,17 @@ void main() {
     });
 
     testWidgets('cloud mode waits for Firestore confirmation', (tester) async {
-      final state = AppState()
-        ..isDemoMode = false
-        ..auth = _SignedInAuth();
-      await tester
-          .pumpWidget(MaterialApp(home: CreateBillScreen(state: state)));
+      final state =
+          AppState()
+            ..isDemoMode = false
+            ..auth = _SignedInAuth();
+      await tester.pumpWidget(
+        MaterialApp(home: CreateBillScreen(state: state)),
+      );
 
-      final cloudNotice =
-          find.textContaining('only after Firestore confirms the write');
+      final cloudNotice = find.textContaining(
+        'only after Firestore confirms the write',
+      );
       await tester.scrollUntilVisible(
         cloudNotice,
         300,
@@ -140,26 +163,21 @@ void main() {
           MaterialApp(home: ExpensesScreen(state: state)),
         );
 
-        await tester.enterText(
-          find.byType(TextField).first,
-          'Infinity',
-        );
+        await tester.enterText(find.byType(TextField).first, 'Infinity');
 
         await tester.tap(find.text('Save Expense'));
         await tester.pump();
 
-        expect(
-          find.text('Enter an amount greater than ₹0.'),
-          findsOneWidget,
-        );
+        expect(find.text('Enter an amount greater than ₹0.'), findsOneWidget);
         expect(state.expenses, hasLength(initialExpenseCount));
 
         state.dispose();
       });
     });
     group('Create bill input validation', () {
-      testWidgets('rejects invalid quantity before adding an item',
-          (tester) async {
+      testWidgets('rejects invalid quantity before adding an item', (
+        tester,
+      ) async {
         final state = AppState();
         final initialBillCount = state.bills.length;
 
@@ -177,10 +195,7 @@ void main() {
           );
 
           final field = find.descendant(
-            of: find.ancestor(
-              of: labelFinder,
-              matching: find.byType(PpField),
-            ),
+            of: find.ancestor(of: labelFinder, matching: find.byType(PpField)),
             matching: find.byType(TextField),
           );
 
@@ -203,10 +218,7 @@ void main() {
         await tester.tap(addButton);
         await tester.pump();
 
-        expect(
-          find.textContaining('quantity of at least 1'),
-          findsOneWidget,
-        );
+        expect(find.textContaining('quantity of at least 1'), findsOneWidget);
         expect(find.text('Selected items (0)'), findsOneWidget);
         expect(state.bills, hasLength(initialBillCount));
 
@@ -272,7 +284,8 @@ void main() {
 
           expect(
             find.text(
-                'Enter a valid customer mobile number or leave it blank.'),
+              'Enter a valid customer mobile number or leave it blank.',
+            ),
             findsOneWidget,
           );
           expect(state.cloudError, isNull);

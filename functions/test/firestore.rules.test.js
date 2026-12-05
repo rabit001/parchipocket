@@ -174,4 +174,31 @@ describe('ParchiPocket Firestore Security Rules', () => {
       }),
     );
   });
+
+  it('validates notificationPreferences field types and rejects unknown fields', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'users/alice'), { role: 'customer' });
+    });
+
+    const aliceDb = testEnv.authenticatedContext('alice').firestore();
+    await assertSucceeds(
+      setDoc(doc(aliceDb, 'users/alice/notificationPreferences/settings'), {
+        billsExpenses: true,
+        paymentReminders: false,
+        updatedAt: new Date(),
+      }),
+    );
+
+    await assertFails(
+      setDoc(doc(aliceDb, 'users/alice/notificationPreferences/settings'), {
+        billsExpenses: 'not-a-bool',
+      }),
+    );
+
+    await assertFails(
+      setDoc(doc(aliceDb, 'users/alice/notificationPreferences/settings'), {
+        unknownField: true,
+      }),
+    );
+  });
 });

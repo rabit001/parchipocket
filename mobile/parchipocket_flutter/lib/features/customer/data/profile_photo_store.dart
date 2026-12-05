@@ -18,9 +18,9 @@ class DeviceProfilePhotoStore implements ProfilePhotoStore {
     ImagePicker? picker,
     Future<Directory> Function()? documentsDirectory,
     Future<SharedPreferences> Function()? preferences,
-  })  : _picker = picker ?? ImagePicker(),
-        _documentsDirectory = documentsDirectory ?? _defaultDocumentsDirectory,
-        _preferences = preferences ?? _defaultPreferences;
+  }) : _picker = picker ?? ImagePicker(),
+       _documentsDirectory = documentsDirectory ?? _defaultDocumentsDirectory,
+       _preferences = preferences ?? _defaultPreferences;
 
   final ImagePicker _picker;
   final Future<Directory> Function() _documentsDirectory;

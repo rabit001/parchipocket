@@ -363,6 +363,37 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isUserActive(userId);
       }
 
+      match /fcmTokens/{tokenId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isUserActive(userId) &&
+          request.resource.data.keys().hasAll(['token', 'platform', 'updatedAt']) &&
+          request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt']) &&
+          request.resource.data.token is string &&
+          request.resource.data.token.size() > 0 &&
+          request.resource.data.token.size() <= 4096 &&
+          request.resource.data.platform is string &&
+          request.resource.data.platform.size() <= 64 &&
+          request.resource.data.updatedAt is timestamp;
+        allow delete: if isOwner(userId);
+      }
+
+      match /notificationPreferences/{docId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isUserActive(userId) && docId == 'settings' &&
+          request.resource.data.keys().hasOnly([
+            'billsExpenses', 'paymentReminders', 'monthlySummaries',
+            'budgetAlerts', 'security', 'appUpdates', 'updatedAt'
+          ]) &&
+          (!('billsExpenses' in request.resource.data) || request.resource.data.billsExpenses is bool) &&
+          (!('paymentReminders' in request.resource.data) || request.resource.data.paymentReminders is bool) &&
+          (!('monthlySummaries' in request.resource.data) || request.resource.data.monthlySummaries is bool) &&
+          (!('budgetAlerts' in request.resource.data) || request.resource.data.budgetAlerts is bool) &&
+          (!('security' in request.resource.data) || request.resource.data.security is bool) &&
+          (!('appUpdates' in request.resource.data) || request.resource.data.appUpdates is bool) &&
+          (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt is timestamp);
+        allow delete: if isOwner(userId);
+      }
+
       match /claimedReceipts/{ownerUid}/bills/{billId} {
         allow get, list: if isOwner(userId);
         allow create: if isOwner(userId) && isCustomer(userId) && isUserActive(userId) &&

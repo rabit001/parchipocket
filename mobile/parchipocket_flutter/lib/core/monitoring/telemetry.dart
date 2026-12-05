@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:firebase_performance/firebase_performance.dart';
 import 'package:flutter/foundation.dart';
@@ -5,20 +6,26 @@ import 'package:flutter/foundation.dart';
 /// The environment in which the application is configured to run.
 ///
 /// Telemetry is strictly restricted to 'production'. Default is 'development'.
-const String kAppEnvironment =
-    String.fromEnvironment('PP_ENVIRONMENT', defaultValue: 'development');
+const String kAppEnvironment = String.fromEnvironment(
+  'PP_ENVIRONMENT',
+  defaultValue: 'development',
+);
 
 /// Flag indicating whether the build is an internal test, CI, or verification artifact.
 ///
 /// If true, telemetry is unconditionally disabled.
-const bool kIsTestBuild =
-    bool.fromEnvironment('PP_TEST_BUILD', defaultValue: false);
+const bool kIsTestBuild = bool.fromEnvironment(
+  'PP_TEST_BUILD',
+  defaultValue: false,
+);
 
 /// Explicit compile-time opt-in flag for Crashlytics and Performance collection.
 ///
 /// Default must be strictly false.
-const bool kTelemetryDefaultFlag =
-    bool.fromEnvironment('PP_TELEMETRY_ENABLED', defaultValue: false);
+const bool kTelemetryDefaultFlag = bool.fromEnvironment(
+  'PP_TELEMETRY_ENABLED',
+  defaultValue: false,
+);
 
 /// Determines whether telemetry collection is authorized to run.
 ///
@@ -54,9 +61,7 @@ final RegExp _contextPhonePattern = RegExp(
 final RegExp _jwtPattern = RegExp(
   r'[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}',
 );
-final RegExp _appCheckTokenPattern = RegExp(
-  r'\bey[A-Za-z0-9_-]{20,}\b',
-);
+final RegExp _appCheckTokenPattern = RegExp(r'\bey[A-Za-z0-9_-]{20,}\b');
 final RegExp _bearerPattern = RegExp(
   r'Bearer\s+[^\s,;]+',
   caseSensitive: false,
@@ -83,7 +88,10 @@ String sanitizeDiagnosticString(String? input) {
       .replaceAll(_bearerPattern, 'Bearer [REDACTED]')
       .replaceAllMapped(_secretKeyPattern, (m) => '${m.group(1)}:[REDACTED]')
       .replaceAllMapped(_basicAuthPattern, (m) => '${m.group(1)}[REDACTED]')
-      .replaceAllMapped(_contextPhonePattern, (m) => '${m.group(1)}:[REDACTED_PHONE]')
+      .replaceAllMapped(
+        _contextPhonePattern,
+        (m) => '${m.group(1)}:[REDACTED_PHONE]',
+      )
       .replaceAll(_phonePattern, '[REDACTED_PHONE]')
       .replaceAll(_financialPattern, '[REDACTED_FINANCIAL]');
 
@@ -126,9 +134,12 @@ FlutterErrorDetails sanitizeFlutterErrorDetails(FlutterErrorDetails details) {
     exception: sanitizedEx,
     stack: details.stack,
     library: details.library,
-    context: details.context != null
-        ? ErrorDescription(sanitizeDiagnosticString(details.context.toString()))
-        : null,
+    context:
+        details.context != null
+            ? ErrorDescription(
+              sanitizeDiagnosticString(details.context.toString()),
+            )
+            : null,
     informationCollector: null,
     silent: details.silent,
   );
@@ -141,6 +152,18 @@ class TelemetryService {
 
   bool _isInitialized = false;
   bool _telemetryEnabled = false;
+
+  void setTelemetryEnabled(bool enabled) {
+    _telemetryEnabled = enabled && kTelemetryDefaultEnabled;
+    if (Firebase.apps.isNotEmpty) {
+      FirebaseCrashlytics.instance
+          .setCrashlyticsCollectionEnabled(_telemetryEnabled)
+          .catchError((_) {});
+      FirebasePerformance.instance
+          .setPerformanceCollectionEnabled(_telemetryEnabled)
+          .catchError((_) {});
+    }
+  }
 
   bool get isInitialized => _isInitialized;
   bool get isTelemetryEnabled => _telemetryEnabled;
@@ -163,15 +186,17 @@ class TelemetryService {
       if (setCrashlyticsCollectionEnabled != null) {
         await setCrashlyticsCollectionEnabled(_telemetryEnabled);
       } else {
-        await FirebaseCrashlytics.instance
-            .setCrashlyticsCollectionEnabled(_telemetryEnabled);
+        await FirebaseCrashlytics.instance.setCrashlyticsCollectionEnabled(
+          _telemetryEnabled,
+        );
       }
 
       if (setPerformanceCollectionEnabled != null) {
         await setPerformanceCollectionEnabled(_telemetryEnabled);
       } else {
-        await FirebasePerformance.instance
-            .setPerformanceCollectionEnabled(_telemetryEnabled);
+        await FirebasePerformance.instance.setPerformanceCollectionEnabled(
+          _telemetryEnabled,
+        );
       }
 
       _isInitialized = true;
@@ -214,7 +239,9 @@ class TelemetryService {
         if (onFatalFlutterError != null) {
           onFatalFlutterError(sanitizedDetails);
         } else {
-          FirebaseCrashlytics.instance.recordFlutterFatalError(sanitizedDetails);
+          FirebaseCrashlytics.instance.recordFlutterFatalError(
+            sanitizedDetails,
+          );
         }
       } else {
         fallbackOnError(details);
@@ -251,7 +278,7 @@ class TelemetryService {
     StackTrace? stack,
     String? reason,
     Future<void> Function(Object error, StackTrace? stack, String? reason)?
-        onRecordError,
+    onRecordError,
   }) async {
     if (!_telemetryEnabled) return;
     try {
@@ -291,9 +318,10 @@ class TelemetryService {
 
     dynamic trace;
     try {
-      trace = newTrace != null
-          ? newTrace(traceName)
-          : FirebasePerformance.instance.newTrace(traceName);
+      trace =
+          newTrace != null
+              ? newTrace(traceName)
+              : FirebasePerformance.instance.newTrace(traceName);
       await trace?.start();
     } catch (_) {
       trace = null;

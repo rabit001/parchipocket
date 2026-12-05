@@ -12,8 +12,8 @@ class LoginScreen extends StatelessWidget {
     body: ListView(
       children: <Widget>[
         const SizedBox(height: 28),
-          const Center(child: PpBrandLogo(height: 62)),
-          const SizedBox(height: 15),
+        const Center(child: PpBrandLogo(height: 62)),
+        const SizedBox(height: 15),
         const Text(
           'Your daily spending, in one place.',
           textAlign: TextAlign.center,
@@ -42,7 +42,8 @@ class LoginScreen extends StatelessWidget {
             style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ],
-        if (state.authenticationCleanupStatus case final String status) ...<Widget>[
+        if (state.authenticationCleanupStatus
+            case final String status) ...<Widget>[
           const SizedBox(height: 8),
           Text(
             status,

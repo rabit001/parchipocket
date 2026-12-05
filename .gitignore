@@ -40,6 +40,9 @@ firestore-debug.log.*
 
 # Local Android APK/AAB artifacts; keep out of Git history
 /release-assets/
+*.apk
+*.aab
+*.ipa
 
 # Local environment files and credentials
 .env

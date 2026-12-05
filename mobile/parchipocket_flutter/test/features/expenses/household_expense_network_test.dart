@@ -48,22 +48,25 @@ void main() {
 
     setUp(() {
       firestore = _RetryableExpenseFirestoreService();
-      state = AppState()
-        ..isDemoMode = false
-        ..auth = _TestAuth()
-        ..firestoreService = firestore;
+      state =
+          AppState()
+            ..isDemoMode = false
+            ..auth = _TestAuth()
+            ..firestoreService = firestore;
       state.householdExpenses.clear();
     });
 
     tearDown(() => state.dispose());
 
     Future<void> open(WidgetTester tester) async {
-      await tester.pumpWidget(MaterialApp(
-        home: HouseholdExpenseEntryScreen(
-          state: state,
-          initialMode: 'manual',
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HouseholdExpenseEntryScreen(
+            state: state,
+            initialMode: 'manual',
+          ),
         ),
-      ));
+      );
       await tester.pumpAndSettle();
     }
 
@@ -78,8 +81,9 @@ void main() {
       );
     }
 
-    testWidgets('failed write preserves entered data and retry recovers',
-        (tester) async {
+    testWidgets('failed write preserves entered data and retry recovers', (
+      tester,
+    ) async {
       await open(tester);
       await enterPurchase(tester);
       await tester.tap(find.text('Save purchase'));
@@ -89,8 +93,10 @@ void main() {
       expect(state.householdExpenses, isEmpty);
       expect(state.isCloudLoading, isFalse);
       expect(state.cloudError, contains('Firestore connection unavailable'));
-      expect(find.textContaining('Firestore connection unavailable'),
-          findsOneWidget);
+      expect(
+        find.textContaining('Firestore connection unavailable'),
+        findsOneWidget,
+      );
       expect(find.text('Fresh tomatoes'), findsOneWidget);
       expect(find.text('125'), findsOneWidget);
 
@@ -106,8 +112,9 @@ void main() {
       expect(state.isCloudLoading, isFalse);
     });
 
-    testWidgets('pending write shows loading and blocks duplicate submission',
-        (tester) async {
+    testWidgets('pending write shows loading and blocks duplicate submission', (
+      tester,
+    ) async {
       firestore
         ..failNextWrite = false
         ..writeGate = Completer<void>();

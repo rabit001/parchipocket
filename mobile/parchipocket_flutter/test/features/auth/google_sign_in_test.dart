@@ -255,12 +255,11 @@ void main() {
 
     AppState createState({
       Duration cleanupNoticeAfter = const Duration(seconds: 8),
-    }) =>
-        AppState(
-          auth: auth,
-          googleSignInService: provider,
-          phoneCredentialCleanupNoticeAfter: cleanupNoticeAfter,
-        )..firestoreService = firestore;
+    }) => AppState(
+      auth: auth,
+      googleSignInService: provider,
+      phoneCredentialCleanupNoticeAfter: cleanupNoticeAfter,
+    )..firestoreService = firestore;
 
     Future<void> useImmediateCleanupNotice() async {
       state.dispose();
@@ -581,36 +580,40 @@ void main() {
       expect(state.isPhoneAuthLoading, isFalse);
     });
 
-    test('duplicate OTP requests share one in-flight Firebase request',
-        () async {
-      auth.phoneVerificationGate = Completer<void>();
-      auth.phoneVerificationStarted = Completer<void>();
-      final first = state.sendPhoneOtp(
-        rawPhone: '9876543210',
-        onSuccessCodeSent: () {},
-        onError: (_) {},
-      );
-      await auth.phoneVerificationStarted!.future;
+    test(
+      'duplicate OTP requests share one in-flight Firebase request',
+      () async {
+        auth.phoneVerificationGate = Completer<void>();
+        auth.phoneVerificationStarted = Completer<void>();
+        final first = state.sendPhoneOtp(
+          rawPhone: '9876543210',
+          onSuccessCodeSent: () {},
+          onError: (_) {},
+        );
+        await auth.phoneVerificationStarted!.future;
 
-      await state.sendPhoneOtp(
-        rawPhone: '9876543210',
-        onSuccessCodeSent: () {},
-        onError: (_) {},
-      );
-      expect(auth.verifyPhoneNumberCalls, 1);
-      expect(state.isPhoneAuthLoading, isTrue);
+        await state.sendPhoneOtp(
+          rawPhone: '9876543210',
+          onSuccessCodeSent: () {},
+          onError: (_) {},
+        );
+        expect(auth.verifyPhoneNumberCalls, 1);
+        expect(state.isPhoneAuthLoading, isTrue);
 
-      auth.phoneVerificationGate!.complete();
-      await first;
-      expect(state.isPhoneAuthLoading, isFalse);
-    });
+        auth.phoneVerificationGate!.complete();
+        await first;
+        expect(state.isPhoneAuthLoading, isFalse);
+      },
+    );
 
-    test('duplicate SMS verification shares one credential exchange',
-        () async {
+    test('duplicate SMS verification shares one credential exchange', () async {
       auth.credentialGate = Completer<UserCredential>();
       auth.credentialStarted = Completer<void>();
       state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+      expect(
+        await state.beginAuthentication(method: SignInMethod.phone),
+        isTrue,
+      );
 
       final first = state.verifySmsCode(smsCode: '123456', onError: (_) {});
       await auth.credentialStarted!.future;
@@ -623,39 +626,47 @@ void main() {
       expect(state.isPhoneAuthLoading, isFalse);
     });
 
-    test('abandoned phone credential is cleaned before Google can proceed',
-        () async {
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.signOutCompleted = Completer<void>();
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'abandoned phone credential is cleaned before Google can proceed',
+      () async {
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.signOutCompleted = Completer<void>();
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final phone = state.verifySmsCode(smsCode: '123456', onError: (_) {});
-      await auth.credentialStarted!.future;
-      state.go('login');
+        final phone = state.verifySmsCode(smsCode: '123456', onError: (_) {});
+        await auth.credentialStarted!.future;
+        state.go('login');
 
-      final googleStarted = Completer<void>();
-      provider.authenticateStarted = googleStarted;
-      final google = state.signInWithGoogle();
-      expect(provider.authenticateCalls, 0);
+        final googleStarted = Completer<void>();
+        provider.authenticateStarted = googleStarted;
+        final google = state.signInWithGoogle();
+        expect(provider.authenticateCalls, 0);
 
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await phone;
-      await auth.signOutCompleted!.future;
-      await googleStarted.future;
-      expect(await google, isTrue);
-      expect(auth.signOutCalls, 1);
-      expect(auth.credentialCalls, 2);
-      expect(auth.maximumActiveCredentialExchanges, 1);
-    });
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await phone;
+        await auth.signOutCompleted!.future;
+        await googleStarted.future;
+        expect(await google, isTrue);
+        expect(auth.signOutCalls, 1);
+        expect(auth.credentialCalls, 2);
+        expect(auth.maximumActiveCredentialExchanges, 1);
+      },
+    );
 
     test('failed abandoned phone credential releases Google safely', () async {
       auth.credentialGate = Completer<UserCredential>();
       auth.credentialStarted = Completer<void>();
       state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+      expect(
+        await state.beginAuthentication(method: SignInMethod.phone),
+        isTrue,
+      );
 
       final phone = state.verifySmsCode(smsCode: '123456', onError: (_) {});
       await auth.credentialStarted!.future;
@@ -677,292 +688,336 @@ void main() {
       expect(auth.maximumActiveCredentialExchanges, 1);
     });
 
-    test('same-provider retry is rejected while phone cleanup is pending',
-        () async {
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.signOutCompleted = Completer<void>();
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'same-provider retry is rejected while phone cleanup is pending',
+      () async {
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.signOutCompleted = Completer<void>();
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
 
-      final firstRetry = state.beginAuthentication(method: SignInMethod.phone);
-      expect(
-        await state.beginAuthentication(method: SignInMethod.phone),
-        isFalse,
-      );
-      expect(auth.credentialCalls, 1);
-      expect(auth.maximumActiveCredentialExchanges, 1);
+        final firstRetry = state.beginAuthentication(
+          method: SignInMethod.phone,
+        );
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isFalse,
+        );
+        expect(auth.credentialCalls, 1);
+        expect(auth.maximumActiveCredentialExchanges, 1);
 
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await originalPhone;
-      await auth.signOutCompleted!.future;
-      expect(await firstRetry, isTrue);
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await originalPhone;
+        await auth.signOutCompleted!.future;
+        expect(await firstRetry, isTrue);
 
-      await state.verifySmsCode(smsCode: '123456', onError: (_) {});
-      expect(auth.credentialCalls, 2);
-      expect(auth.maximumActiveCredentialExchanges, 1);
-      expect(auth.signOutCalls, 1);
-    });
+        await state.verifySmsCode(smsCode: '123456', onError: (_) {});
+        expect(auth.credentialCalls, 2);
+        expect(auth.maximumActiveCredentialExchanges, 1);
+        expect(auth.signOutCalls, 1);
+      },
+    );
 
-    test('successful abandoned credential with null currentUser is cleaned',
-        () async {
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.applyCredentialResultToCurrent = false;
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'successful abandoned credential with null currentUser is cleaned',
+      () async {
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.applyCredentialResultToCurrent = false;
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
-      final google = state.signInWithGoogle();
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
+        final google = state.signInWithGoogle();
 
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await originalPhone;
-      expect(await google, isTrue);
-      expect(auth.signOutCalls, 0);
-      expect(auth.maximumActiveCredentialExchanges, 1);
-    });
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await originalPhone;
+        expect(await google, isTrue);
+        expect(auth.signOutCalls, 0);
+        expect(auth.maximumActiveCredentialExchanges, 1);
+      },
+    );
 
-    test('unidentified abandoned credential preserves current account',
-        () async {
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.applyCredentialResultToCurrent = false;
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'unidentified abandoned credential preserves current account',
+      () async {
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.applyCredentialResultToCurrent = false;
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
-      auth.current = _OtherUser();
-      final google = state.signInWithGoogle();
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
+        auth.current = _OtherUser();
+        final google = state.signInWithGoogle();
 
-      auth.credentialGate!.complete(_CredentialResult(null));
-      auth.credentialGate = null;
-      await originalPhone;
-      expect(await google, isFalse);
-      expect(auth.currentUser?.uid, 'other-user-1');
-      expect(auth.signOutCalls, 0);
-      expect(provider.authenticateCalls, 0);
-    });
+        auth.credentialGate!.complete(_CredentialResult(null));
+        auth.credentialGate = null;
+        await originalPhone;
+        expect(await google, isFalse);
+        expect(auth.currentUser?.uid, 'other-user-1');
+        expect(auth.signOutCalls, 0);
+        expect(provider.authenticateCalls, 0);
+      },
+    );
 
-    test('a newer same-UID phone session starts after cleanup completes',
-        () async {
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.signOutCompleted = Completer<void>();
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'a newer same-UID phone session starts after cleanup completes',
+      () async {
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.signOutCompleted = Completer<void>();
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await originalPhone;
-      await auth.signOutCompleted!.future;
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await originalPhone;
+        await auth.signOutCompleted!.future;
 
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
-      await state.verifySmsCode(smsCode: '654321', onError: (_) {});
-      expect(auth.currentUser?.uid, 'phone-user-1');
-      expect(auth.signOutCalls, 1);
-    });
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
+        await state.verifySmsCode(smsCode: '654321', onError: (_) {});
+        expect(auth.currentUser?.uid, 'phone-user-1');
+        expect(auth.signOutCalls, 1);
+      },
+    );
 
-    test('cleanup timeout remains locked until late success is cleaned',
-        () async {
-      await useImmediateCleanupNotice();
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.signOutCompleted = Completer<void>();
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'cleanup timeout remains locked until late success is cleaned',
+      () async {
+        await useImmediateCleanupNotice();
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.signOutCompleted = Completer<void>();
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
 
-      final statusShown = Completer<void>();
-      void observeStatus() {
-        if (state.authenticationCleanupStatus != null &&
-            !statusShown.isCompleted) {
-          statusShown.complete();
+        final statusShown = Completer<void>();
+        void observeStatus() {
+          if (state.authenticationCleanupStatus != null &&
+              !statusShown.isCompleted) {
+            statusShown.complete();
+          }
         }
-      }
 
-      state.addListener(observeStatus);
-      await statusShown.future;
-      expect(state.authenticationCleanupStatus, contains('still finishing'));
-      expect(state.isAuthenticationCleanupInProgress, isTrue);
+        state.addListener(observeStatus);
+        await statusShown.future;
+        expect(state.authenticationCleanupStatus, contains('still finishing'));
+        expect(state.isAuthenticationCleanupInProgress, isTrue);
 
-      final googleStarted = Completer<void>();
-      provider.authenticateStarted = googleStarted;
-      final google = state.signInWithGoogle();
-      expect(provider.authenticateCalls, 0);
-      await state.sendPhoneOtp(
-        rawPhone: '9876543210',
-        onSuccessCodeSent: () {},
-        onError: (_) {},
-      );
-      await state.verifySmsCode(smsCode: '123456', onError: (_) {});
-      expect(auth.verifyPhoneNumberCalls, 0);
-      expect(auth.credentialCalls, 1);
+        final googleStarted = Completer<void>();
+        provider.authenticateStarted = googleStarted;
+        final google = state.signInWithGoogle();
+        expect(provider.authenticateCalls, 0);
+        await state.sendPhoneOtp(
+          rawPhone: '9876543210',
+          onSuccessCodeSent: () {},
+          onError: (_) {},
+        );
+        await state.verifySmsCode(smsCode: '123456', onError: (_) {});
+        expect(auth.verifyPhoneNumberCalls, 0);
+        expect(auth.credentialCalls, 1);
 
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await originalPhone;
-      await auth.signOutCompleted!.future;
-      await googleStarted.future;
-      expect(await google, isTrue);
-      expect(auth.maximumActiveCredentialExchanges, 1);
-      expect(state.authenticationCleanupStatus, isNull);
-      expect(state.isAuthenticationCleanupInProgress, isFalse);
-      state.removeListener(observeStatus);
-    });
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await originalPhone;
+        await auth.signOutCompleted!.future;
+        await googleStarted.future;
+        expect(await google, isTrue);
+        expect(auth.maximumActiveCredentialExchanges, 1);
+        expect(state.authenticationCleanupStatus, isNull);
+        expect(state.isAuthenticationCleanupInProgress, isFalse);
+        state.removeListener(observeStatus);
+      },
+    );
 
-    test('cleanup timeout followed by late failure releases the lock safely',
-        () async {
-      await useImmediateCleanupNotice();
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'cleanup timeout followed by late failure releases the lock safely',
+      () async {
+        await useImmediateCleanupNotice();
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
-      final statusShown = Completer<void>();
-      void observeStatus() {
-        if (state.authenticationCleanupStatus != null &&
-            !statusShown.isCompleted) {
-          statusShown.complete();
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
+        final statusShown = Completer<void>();
+        void observeStatus() {
+          if (state.authenticationCleanupStatus != null &&
+              !statusShown.isCompleted) {
+            statusShown.complete();
+          }
         }
-      }
 
-      state.addListener(observeStatus);
-      await statusShown.future;
-      final googleStarted = Completer<void>();
-      provider.authenticateStarted = googleStarted;
-      final google = state.signInWithGoogle();
-      auth.credentialGate!.completeError(
-        FirebaseAuthException(code: 'network-request-failed'),
-      );
-      auth.credentialGate = null;
-      await originalPhone;
-      await googleStarted.future;
-      expect(await google, isTrue);
-      expect(auth.signOutCalls, 0);
-      expect(auth.maximumActiveCredentialExchanges, 1);
-      expect(state.authenticationCleanupStatus, isNull);
-      state.removeListener(observeStatus);
-    });
+        state.addListener(observeStatus);
+        await statusShown.future;
+        final googleStarted = Completer<void>();
+        provider.authenticateStarted = googleStarted;
+        final google = state.signInWithGoogle();
+        auth.credentialGate!.completeError(
+          FirebaseAuthException(code: 'network-request-failed'),
+        );
+        auth.credentialGate = null;
+        await originalPhone;
+        await googleStarted.future;
+        expect(await google, isTrue);
+        expect(auth.signOutCalls, 0);
+        expect(auth.maximumActiveCredentialExchanges, 1);
+        expect(state.authenticationCleanupStatus, isNull);
+        state.removeListener(observeStatus);
+      },
+    );
 
-    test('cleanup timeout failure remains visible until cleanup retry succeeds',
-        () async {
-      await useImmediateCleanupNotice();
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.signOutAttempted = Completer<void>();
-      auth.clearCurrentUserBeforeSignOutError = true;
-      auth.signOutError = StateError('platform sign-out failed');
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'cleanup timeout failure remains visible until cleanup retry succeeds',
+      () async {
+        await useImmediateCleanupNotice();
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.signOutAttempted = Completer<void>();
+        auth.clearCurrentUserBeforeSignOutError = true;
+        auth.signOutError = StateError('platform sign-out failed');
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
-      final statusShown = Completer<void>();
-      final cleanupFailureShown = Completer<void>();
-      void observeStatus() {
-        final status = state.authenticationCleanupStatus;
-        if (status != null &&
-            !statusShown.isCompleted) {
-          statusShown.complete();
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
+        final statusShown = Completer<void>();
+        final cleanupFailureShown = Completer<void>();
+        void observeStatus() {
+          final status = state.authenticationCleanupStatus;
+          if (status != null && !statusShown.isCompleted) {
+            statusShown.complete();
+          }
+          if (status != null &&
+              status.contains('Retry') &&
+              !cleanupFailureShown.isCompleted) {
+            cleanupFailureShown.complete();
+          }
         }
-        if (status != null &&
-            status.contains('Retry') &&
-            !cleanupFailureShown.isCompleted) {
-          cleanupFailureShown.complete();
-        }
-      }
 
-      state.addListener(observeStatus);
-      await statusShown.future;
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await originalPhone;
-      await auth.signOutAttempted!.future;
-      await cleanupFailureShown.future;
-      expect(state.authenticationCleanupStatus, contains('Retry'));
-      expect(state.isAuthenticationCleanupRequired, isTrue);
+        state.addListener(observeStatus);
+        await statusShown.future;
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await originalPhone;
+        await auth.signOutAttempted!.future;
+        await cleanupFailureShown.future;
+        expect(state.authenticationCleanupStatus, contains('Retry'));
+        expect(state.isAuthenticationCleanupRequired, isTrue);
 
-      auth.signOutError = null;
-      auth.signOutAttempted = Completer<void>();
-      expect(await state.retryAuthenticationCleanup(), isTrue);
-      await auth.signOutAttempted!.future;
-      expect(state.authenticationCleanupStatus, isNull);
-      expect(state.isAuthenticationCleanupRequired, isFalse);
-      state.removeListener(observeStatus);
-    });
+        auth.signOutError = null;
+        auth.signOutAttempted = Completer<void>();
+        expect(await state.retryAuthenticationCleanup(), isTrue);
+        await auth.signOutAttempted!.future;
+        expect(state.authenticationCleanupStatus, isNull);
+        expect(state.isAuthenticationCleanupRequired, isFalse);
+        state.removeListener(observeStatus);
+      },
+    );
 
-    test('late phone auth-state event cannot replace a newer provider attempt',
-        () async {
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'late phone auth-state event cannot replace a newer provider attempt',
+      () async {
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final originalPhone = state.verifySmsCode(
-        smsCode: '123456',
-        onError: (_) {},
-      );
-      await auth.credentialStarted!.future;
-      state.go('login');
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await originalPhone;
+        final originalPhone = state.verifySmsCode(
+          smsCode: '123456',
+          onError: (_) {},
+        );
+        await auth.credentialStarted!.future;
+        state.go('login');
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await originalPhone;
 
-      final providerGate = Completer<String?>();
-      final providerStarted = Completer<void>();
-      provider.authenticateStarted = providerStarted;
-      provider.onAuthenticate = () => providerGate.future;
-      final google = state.signInWithGoogle();
-      await providerStarted.future;
-      auth.events.add(_PhoneUser());
-      expect(state.page, 'login');
-      expect(auth.credentialCalls, 1);
+        final providerGate = Completer<String?>();
+        final providerStarted = Completer<void>();
+        provider.authenticateStarted = providerStarted;
+        provider.onAuthenticate = () => providerGate.future;
+        final google = state.signInWithGoogle();
+        await providerStarted.future;
+        auth.events.add(_PhoneUser());
+        expect(state.page, 'login');
+        expect(auth.credentialCalls, 1);
 
-      providerGate.complete('id-token');
-      expect(await google, isTrue);
-      expect(auth.currentUser?.uid, 'google-user-1');
-    });
+        providerGate.complete('id-token');
+        expect(await google, isTrue);
+        expect(auth.currentUser?.uid, 'google-user-1');
+      },
+    );
 
     test('OTP resend callbacks arriving out of order are ignored', () async {
       await state.sendPhoneOtp(
@@ -995,7 +1050,10 @@ void main() {
       auth.credentialStarted = Completer<void>();
       auth.signOutCompleted = Completer<void>();
       state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+      expect(
+        await state.beginAuthentication(method: SignInMethod.phone),
+        isTrue,
+      );
 
       final phone = state.verifySmsCode(smsCode: '123456', onError: (_) {});
       await auth.credentialStarted!.future;
@@ -1014,21 +1072,23 @@ void main() {
       expect(state.page, 'customerSetup');
     });
 
-    test('stale phone auto-verification callback is ignored after leaving',
-        () async {
-      await state.sendPhoneOtp(
-        rawPhone: '9876543210',
-        onSuccessCodeSent: () {},
-        onError: (_) {},
-      );
-      final staleCallback = auth.lastPhoneVerificationCompleted!;
-      state.go('login');
+    test(
+      'stale phone auto-verification callback is ignored after leaving',
+      () async {
+        await state.sendPhoneOtp(
+          rawPhone: '9876543210',
+          onSuccessCodeSent: () {},
+          onError: (_) {},
+        );
+        final staleCallback = auth.lastPhoneVerificationCompleted!;
+        state.go('login');
 
-      staleCallback(_PhoneCredential());
-      expect(auth.credentialCalls, 0);
-      expect(state.page, 'login');
-      expect(auth.currentUser, isNull);
-    });
+        staleCallback(_PhoneCredential());
+        expect(auth.credentialCalls, 0);
+        expect(state.page, 'login');
+        expect(auth.currentUser, isNull);
+      },
+    );
 
     test('abandoned phone cleanup never signs out a newer user', () async {
       auth.credentialGate = Completer<UserCredential>();
@@ -1044,7 +1104,10 @@ void main() {
 
       state.addListener(observeProfileRoute);
       state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+      expect(
+        await state.beginAuthentication(method: SignInMethod.phone),
+        isTrue,
+      );
 
       final phone = state.verifySmsCode(smsCode: '123456', onError: (_) {});
       await auth.credentialStarted!.future;
@@ -1067,66 +1130,73 @@ void main() {
       state.removeListener(observeProfileRoute);
     });
 
-    test('cleanup failure with null currentUser blocks auth until retry',
-        () async {
-      auth.credentialGate = Completer<UserCredential>();
-      auth.credentialStarted = Completer<void>();
-      auth.signOutAttempted = Completer<void>();
-      auth.clearCurrentUserBeforeSignOutError = true;
-      auth.signOutError = StateError('platform sign-out failed');
-      state.verificationId = 'controlled-verification-id';
-      expect(await state.beginAuthentication(method: SignInMethod.phone), isTrue);
+    test(
+      'cleanup failure with null currentUser blocks auth until retry',
+      () async {
+        auth.credentialGate = Completer<UserCredential>();
+        auth.credentialStarted = Completer<void>();
+        auth.signOutAttempted = Completer<void>();
+        auth.clearCurrentUserBeforeSignOutError = true;
+        auth.signOutError = StateError('platform sign-out failed');
+        state.verificationId = 'controlled-verification-id';
+        expect(
+          await state.beginAuthentication(method: SignInMethod.phone),
+          isTrue,
+        );
 
-      final phone = state.verifySmsCode(smsCode: '123456', onError: (_) {});
-      await auth.credentialStarted!.future;
-      state.go('login');
-      final google = state.signInWithGoogle();
+        final phone = state.verifySmsCode(smsCode: '123456', onError: (_) {});
+        await auth.credentialStarted!.future;
+        state.go('login');
+        final google = state.signInWithGoogle();
 
-      auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
-      auth.credentialGate = null;
-      await phone;
-      await auth.signOutAttempted!.future;
-      expect(await google, isFalse);
-      expect(auth.currentUser, isNull);
-      expect(state.signOutError, isNotNull);
-      expect(provider.authenticateCalls, 0);
+        auth.credentialGate!.complete(_CredentialResult(_PhoneUser()));
+        auth.credentialGate = null;
+        await phone;
+        await auth.signOutAttempted!.future;
+        expect(await google, isFalse);
+        expect(auth.currentUser, isNull);
+        expect(state.signOutError, isNotNull);
+        expect(provider.authenticateCalls, 0);
 
-      auth.signOutError = null;
-      auth.signOutAttempted = Completer<void>();
-      final retryProviderStarted = Completer<void>();
-      provider.authenticateStarted = retryProviderStarted;
-      final retry = state.signInWithGoogle();
-      await auth.signOutAttempted!.future;
-      await retryProviderStarted.future;
-      expect(await retry, isTrue);
-      expect(auth.signOutCalls, 2);
-    });
+        auth.signOutError = null;
+        auth.signOutAttempted = Completer<void>();
+        final retryProviderStarted = Completer<void>();
+        provider.authenticateStarted = retryProviderStarted;
+        final retry = state.signInWithGoogle();
+        await auth.signOutAttempted!.future;
+        await retryProviderStarted.future;
+        expect(await retry, isTrue);
+        expect(auth.signOutCalls, 2);
+      },
+    );
 
-    test('sign-out failure after clearing currentUser blocks auth until retry',
-        () async {
-      auth.current = _PhoneUser();
-      auth.clearCurrentUserBeforeSignOutError = true;
-      auth.signOutError = StateError('platform sign-out failed');
-      auth.signOutAttempted = Completer<void>();
+    test(
+      'sign-out failure after clearing currentUser blocks auth until retry',
+      () async {
+        auth.current = _PhoneUser();
+        auth.clearCurrentUserBeforeSignOutError = true;
+        auth.signOutError = StateError('platform sign-out failed');
+        auth.signOutAttempted = Completer<void>();
 
-      final signOut = state.signOut();
-      await auth.signOutAttempted!.future;
-      expect(await signOut, isFalse);
-      expect(auth.currentUser, isNull);
-      expect(state.signOutError, isNotNull);
+        final signOut = state.signOut();
+        await auth.signOutAttempted!.future;
+        expect(await signOut, isFalse);
+        expect(auth.currentUser, isNull);
+        expect(state.signOutError, isNotNull);
 
-      auth.signOutError = null;
-      auth.signOutAttempted = Completer<void>();
-      final providerStarted = Completer<void>();
-      provider.authenticateStarted = providerStarted;
-      final retry = state.signInWithGoogle();
-      await auth.signOutAttempted!.future;
-      await providerStarted.future;
+        auth.signOutError = null;
+        auth.signOutAttempted = Completer<void>();
+        final providerStarted = Completer<void>();
+        provider.authenticateStarted = providerStarted;
+        final retry = state.signInWithGoogle();
+        await auth.signOutAttempted!.future;
+        await providerStarted.future;
 
-      expect(await retry, isTrue);
-      expect(auth.signOutCalls, 2);
-      expect(auth.credentialCalls, 1);
-    });
+        expect(await retry, isTrue);
+        expect(auth.signOutCalls, 2);
+        expect(auth.credentialCalls, 1);
+      },
+    );
 
     test(
       'demo transition invalidates an in-flight Google account result',

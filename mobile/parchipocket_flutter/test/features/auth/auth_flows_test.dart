@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:parchipocket/core/state/app_state.dart';
 import 'package:parchipocket/features/settings/presentation/common_screens.dart';
 import 'package:parchipocket/shared/theme/theme.dart';
@@ -88,6 +89,10 @@ class _FakeAuth extends Fake implements FirebaseAuth {
 
 void main() {
   group('Pass 10H: Phone OTP, Logout & Session Persistence', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+    });
+
     test(
       'Phone OTP request success, cooldown, failure recovery, and invalid code',
       () async {
@@ -239,9 +244,8 @@ void main() {
     });
 
     test('signOut failure does not expose raw exception details', () async {
-      final auth =
-          _FakeAuth(current: _FakePhoneUser())
-            ..signOutError = StateError('internal-secret-token');
+      final auth = _FakeAuth(current: _FakePhoneUser())
+        ..signOutError = StateError('internal-secret-token');
       addTearDown(auth.close);
       final state = AppState(auth: auth);
       addTearDown(state.dispose);
