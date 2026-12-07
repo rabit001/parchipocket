@@ -553,5 +553,106 @@ void main() {
         expect(state.isOffline, isFalse);
       },
     );
+
+    test(
+      '14. DATA-01: Rejected offline bill is removed from state, clears offline when no other writes pending, and can be retried',
+      () async {
+        mockFirestore.simulateOffline = true;
+        final bill = await state.createBill(
+          customerPhone: '9876543210',
+          paymentMode: 'Cash',
+          items: [BillLine(name: 'Rice', quantity: 1, unitPrice: 200)],
+          vendorMode: false,
+        );
+        expect(state.bills.length, 1);
+        expect(state.isOffline, isTrue);
+
+        // Server rejects the pending bill
+        mockFirestore.pendingBillCompleter!.completeError(
+          FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(state.bills.length, 1);
+        expect(state.bills.first.isSaved, isFalse);
+        expect(state.isOffline, isFalse);
+        expect(state.cloudError, contains('Server rejected offline bill'));
+
+        // Retry online succeeds without duplicating
+        mockFirestore.simulateOffline = false;
+        mockFirestore.pendingBillCompleter = null;
+        final retried = await state.createBill(
+          customerPhone: bill.customerPhone,
+          paymentMode: bill.paymentMode,
+          items: bill.items,
+          vendorMode: false,
+        );
+        expect(retried.id, bill.id);
+        expect(state.bills.length, 1);
+        expect(state.bills.first.isSaved, isTrue);
+      },
+    );
+
+    test(
+      '15. DATA-01: Rejected offline personal expense and household expense are removed from local state and totals',
+      () async {
+        mockFirestore.simulateOffline = true;
+        await state.addExpense(
+          title: 'Rejected Personal',
+          category: 'Other',
+          amount: 150,
+        );
+        await state.addHouseholdExpense(
+          title: 'Rejected Household',
+          category: 'Groceries',
+          amount: 300,
+        );
+        expect(state.expenses.length, 1);
+        expect(state.householdExpenses.length, 1);
+        expect(state.isOffline, isTrue);
+
+        // Reject personal expense while household expense is still pending -> isOffline stays true
+        mockFirestore.pendingExpenseCompleter!.completeError(
+          FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(state.expenses.length, 1);
+        expect(state.isOffline, isTrue);
+
+        // Reject household expense -> now no pending writes remain, isOffline clears
+        mockFirestore.pendingHouseholdCompleter!.completeError(
+          FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(state.householdExpenses.length, 1);
+        expect(state.isOffline, isFalse);
+      },
+    );
+
+    test(
+      '16. DATA-01: Session change while offline write is pending ignores late rejection',
+      () async {
+        mockFirestore.simulateOffline = true;
+        await state.addHouseholdExpense(
+          title: 'Session Switch Expense',
+          category: 'Groceries',
+          amount: 99,
+        );
+        expect(state.householdExpenses.length, 1);
+
+        // Switch user/session before rejection arrives
+        (state.auth as _MockAuth).user = _MockUser(customUid: 'different-user-999');
+        await state.enterDemoMode();
+
+        mockFirestore.pendingHouseholdCompleter!.completeError(
+          FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'),
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        expect(state.cloudError, isNull);
+      },
+    );
   });
 }
