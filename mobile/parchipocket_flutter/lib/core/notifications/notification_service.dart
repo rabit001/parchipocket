@@ -128,21 +128,36 @@ class NotificationService {
         NotificationCategory.appUpdates => 'appUpdates',
       };
 
+  @visibleForTesting
+  Stream<RemoteMessage>? onMessageStreamOverrideForTest;
+  @visibleForTesting
+  Stream<RemoteMessage>? onMessageOpenedAppStreamOverrideForTest;
+  @visibleForTesting
+  Future<RemoteMessage?> Function()? getInitialMessageOverrideForTest;
+  @visibleForTesting
+  Future<void> Function()? localInitOverrideForTest;
+
   Future<void> initialize() async {
-    if (_initialized || kIsWeb) return;
+    if (_initialized || _disposed || kIsWeb) return;
     _initialized = true;
     try {
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
-      const initSettings = InitializationSettings(android: androidInit);
-      await _local.initialize(
-        initSettings,
-        onDidReceiveNotificationResponse: (details) {
-          final safeRoute = sanitizeRoute(details.payload);
-          if (safeRoute != null) {
-            _onNavigate?.call(safeRoute);
-          }
-        },
-      );
+      if (localInitOverrideForTest != null) {
+        await localInitOverrideForTest!();
+      } else {
+        const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+        const initSettings = InitializationSettings(android: androidInit);
+        await _local.initialize(
+          initSettings,
+          onDidReceiveNotificationResponse: (details) {
+            if (_disposed) return;
+            final safeRoute = sanitizeRoute(details.payload);
+            if (safeRoute != null) {
+              _onNavigate?.call(safeRoute);
+            }
+          },
+        );
+      }
+      if (_disposed) return;
 
       final androidPlugin =
           _local
@@ -151,6 +166,7 @@ class NotificationService {
               >();
       if (androidPlugin != null) {
         for (final category in NotificationCategory.values) {
+          if (_disposed) return;
           await androidPlugin.createNotificationChannel(
             AndroidNotificationChannel(
               channelIdFor(category),
@@ -166,23 +182,41 @@ class NotificationService {
     } catch (_) {
       // Safe no-op in widget tests where platform plugins are uninitialized.
     }
+    if (_disposed) return;
 
     try {
-      await _onMessageSub?.cancel();
-      await _onMessageOpenedSub?.cancel();
-      _onMessageSub = FirebaseMessaging.onMessage.listen((message) async {
+      final prevMsgSub = _onMessageSub;
+      _onMessageSub = null;
+      final prevOpenedSub = _onMessageOpenedSub;
+      _onMessageOpenedSub = null;
+      await prevMsgSub?.cancel();
+      await prevOpenedSub?.cancel();
+      if (_disposed) return;
+
+      final msgStream =
+          onMessageStreamOverrideForTest ?? FirebaseMessaging.onMessage;
+      final openedStream =
+          onMessageOpenedAppStreamOverrideForTest ??
+          FirebaseMessaging.onMessageOpenedApp;
+
+      _onMessageSub = msgStream.listen((message) async {
+        if (_disposed) return;
         final prefs = await loadPreferences();
+        if (_disposed) return;
         await handleRemoteMessage(message, prefs);
       });
-      _onMessageOpenedSub = FirebaseMessaging.onMessageOpenedApp.listen((
-        message,
-      ) {
+      _onMessageOpenedSub = openedStream.listen((message) {
+        if (_disposed) return;
         final route = message.data['route'] as String?;
         if (route != null && route.isNotEmpty) {
           _onNavigate?.call(route);
         }
       });
-      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      final getInitialFn =
+          getInitialMessageOverrideForTest ??
+          () => FirebaseMessaging.instance.getInitialMessage();
+      final initial = await getInitialFn();
+      if (_disposed) return;
       final initialRoute = initial?.data['route'] as String?;
       if (initialRoute != null && initialRoute.isNotEmpty) {
         _onNavigate?.call(initialRoute);
@@ -239,15 +273,23 @@ class NotificationService {
     );
   }
 
+  @visibleForTesting
+  Future<void> Function(
+    String uid,
+    NotificationCategory category,
+    bool enabled,
+  )?
+  writePreferenceOverrideForTest;
+
   Future<void> savePreference(
     NotificationCategory category,
     bool enabled, {
     String? uid,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('$_prefPrefix${category.name}', enabled);
     if (uid != null && uid.isNotEmpty) {
-      try {
+      if (writePreferenceOverrideForTest != null) {
+        await writePreferenceOverrideForTest!(uid, category, enabled);
+      } else {
         await FirebaseFirestore.instance
             .collection('users')
             .doc(uid)
@@ -257,30 +299,85 @@ class NotificationService {
               category.name: enabled,
               'updatedAt': FieldValue.serverTimestamp(),
             }, SetOptions(merge: true));
-      } catch (_) {}
+      }
     }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('$_prefPrefix${category.name}', enabled);
+  }
+
+  int _tokenGeneration = 0;
+  int _refreshSequence = 0;
+  Future<void> _refreshWriteChain = Future<void>.value();
+  bool _disposed = false;
+
+  @visibleForTesting
+  Future<String?> Function()? getTokenOverrideForTest;
+  @visibleForTesting
+  Stream<String>? onTokenRefreshOverrideForTest;
+  @visibleForTesting
+  Future<void> Function(String uid, String token)? writeTokenOverrideForTest;
+  @visibleForTesting
+  Future<void> Function(String uid, String token)? deleteTokenOverrideForTest;
+  @visibleForTesting
+  void Function(String operation, Object error)? onTokenErrorForTest;
+
+  void _logTokenError(String operation, Object error) {
+    onTokenErrorForTest?.call(operation, error);
+    debugPrint('NotificationService.$operation failed: ${error.runtimeType}');
   }
 
   static String tokenDocId(String token) =>
       sha256.convert(utf8.encode(token)).toString();
 
   Future<void> registerTokenForUser(String uid) async {
-    if (kIsWeb || uid.isEmpty) return;
+    if (kIsWeb || uid.isEmpty || _disposed) return;
+    final gen = ++_tokenGeneration;
     try {
-      await _tokenRefreshSub?.cancel();
+      final previousSub = _tokenRefreshSub;
       _tokenRefreshSub = null;
-      final token = await FirebaseMessaging.instance.getToken();
+      await previousSub?.cancel();
+      if (_disposed || gen != _tokenGeneration) return;
+
+      final getTokenFn =
+          getTokenOverrideForTest ?? () => FirebaseMessaging.instance.getToken();
+      final writeTokenFn = writeTokenOverrideForTest ?? _writeToken;
+      final token = await getTokenFn();
+      if (_disposed || gen != _tokenGeneration) return;
+
       if (token != null && token.isNotEmpty) {
-        await _writeToken(uid, token);
+        await (_refreshWriteChain = _refreshWriteChain.then((_) async {
+          if (_disposed || gen != _tokenGeneration) return;
+          try {
+            await writeTokenFn(uid, token);
+          } catch (e) {
+            _logTokenError('registerToken', e);
+          }
+        }));
       }
-      _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen((
-        newToken,
-      ) async {
-        if (newToken.isNotEmpty) {
-          await _writeToken(uid, newToken);
-        }
+      if (_disposed || gen != _tokenGeneration) return;
+
+      final refreshStream =
+          onTokenRefreshOverrideForTest ??
+          FirebaseMessaging.instance.onTokenRefresh;
+      _tokenRefreshSub = refreshStream.listen((newToken) {
+        if (_disposed || gen != _tokenGeneration || newToken.isEmpty) return;
+        final seq = ++_refreshSequence;
+        _refreshWriteChain = _refreshWriteChain.then((_) async {
+          if (_disposed ||
+              gen != _tokenGeneration ||
+              seq != _refreshSequence) {
+            return;
+          }
+          try {
+            await writeTokenFn(uid, newToken);
+          } catch (e) {
+            _logTokenError('onTokenRefresh', e);
+          }
+        });
       });
-    } catch (_) {}
+    } catch (e) {
+      _logTokenError('registerTokenForUser', e);
+    }
   }
 
   Future<void> _writeToken(String uid, String token) async {
@@ -297,30 +394,55 @@ class NotificationService {
   }
 
   Future<void> dispose() async {
-    await _tokenRefreshSub?.cancel();
+    _disposed = true;
+    ++_tokenGeneration;
+    _onNavigate = null;
+    final prevTokenSub = _tokenRefreshSub;
     _tokenRefreshSub = null;
-    await _onMessageSub?.cancel();
+    final prevMsgSub = _onMessageSub;
     _onMessageSub = null;
-    await _onMessageOpenedSub?.cancel();
+    final prevOpenedSub = _onMessageOpenedSub;
     _onMessageOpenedSub = null;
+    await prevTokenSub?.cancel();
+    await prevMsgSub?.cancel();
+    await prevOpenedSub?.cancel();
     _initialized = false;
   }
 
   Future<void> unregisterTokenForUser(String uid) async {
-    await _tokenRefreshSub?.cancel();
+    final gen = ++_tokenGeneration;
+    final previousSub = _tokenRefreshSub;
     _tokenRefreshSub = null;
+    await previousSub?.cancel();
+    if (gen != _tokenGeneration) return;
     if (kIsWeb || uid.isEmpty) return;
     try {
-      final token = await FirebaseMessaging.instance.getToken();
+      final getTokenFn =
+          getTokenOverrideForTest ?? () => FirebaseMessaging.instance.getToken();
+      final token = await getTokenFn();
+      if (gen != _tokenGeneration) return;
       if (token != null && token.isNotEmpty) {
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(uid)
-            .collection('fcmTokens')
-            .doc(tokenDocId(token))
-            .delete();
+        await (_refreshWriteChain = _refreshWriteChain.then((_) async {
+          if (gen != _tokenGeneration) return;
+          try {
+            if (deleteTokenOverrideForTest != null) {
+              await deleteTokenOverrideForTest!(uid, token);
+            } else {
+              await FirebaseFirestore.instance
+                  .collection('users')
+                  .doc(uid)
+                  .collection('fcmTokens')
+                  .doc(tokenDocId(token))
+                  .delete();
+            }
+          } catch (e) {
+            _logTokenError('unregisterToken', e);
+          }
+        }));
       }
-    } catch (_) {}
+    } catch (e) {
+      _logTokenError('unregisterTokenForUser', e);
+    }
   }
 
   Future<bool> handleRemoteMessage(
