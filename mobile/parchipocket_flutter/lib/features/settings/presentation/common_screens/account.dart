@@ -584,16 +584,20 @@ class _DeleteAccountConfirmScreenState
                         ? null
                         : () async {
                           setState(() => _isSendingOtp = true);
-                          final sent = await state.sendDeletionReauthOtp(
-                            onCodeSent: (_) {
-                              if (mounted) setState(() => _otpSent = true);
-                            },
-                          );
-                          if (mounted) {
-                            setState(() {
-                              _isSendingOtp = false;
-                              if (sent) _otpSent = true;
-                            });
+                          var sent = false;
+                          try {
+                            sent = await state.sendDeletionReauthOtp(
+                              onCodeSent: (_) {
+                                if (mounted) setState(() => _otpSent = true);
+                              },
+                            );
+                          } finally {
+                            if (mounted) {
+                              setState(() {
+                                _isSendingOtp = false;
+                                if (sent) _otpSent = true;
+                              });
+                            }
                           }
                         },
               ),
@@ -631,8 +635,11 @@ class _DeleteAccountConfirmScreenState
                         ? null
                         : () async {
                           setState(() => _isSendingOtp = true);
-                          await state.sendDeletionReauthOtp();
-                          if (mounted) setState(() => _isSendingOtp = false);
+                          try {
+                            await state.sendDeletionReauthOtp();
+                          } finally {
+                            if (mounted) setState(() => _isSendingOtp = false);
+                          }
                         },
                 child: const Text('Resend Verification SMS'),
               ),

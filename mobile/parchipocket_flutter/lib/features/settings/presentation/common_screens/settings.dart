@@ -1,6 +1,9 @@
 part of '../common_screens.dart';
 
-const String kAppVersion = '0.1.6+6';
+const String kAppVersion = String.fromEnvironment(
+  'APP_VERSION',
+  defaultValue: '0.1.6+6',
+);
 
 String appVersionSubtitle(AppState state) =>
     state.isDemoMode

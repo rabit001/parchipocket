@@ -112,6 +112,13 @@ class AppState extends ChangeNotifier {
     if (selectedBill?.id == billId) {
       selectedBill!.isSaved = true;
     }
+    if (_retryableCloudBill?.id == billId) {
+      _retryableCloudBill = null;
+    }
+    for (final b in bills) {
+      if (b.id == billId) b.isSaved = true;
+    }
+    if (selectedBill?.id == billId) selectedBill!.isSaved = true;
     lastNotice = 'Bill synchronized with cloud.';
     if (!firestoreService.hasPendingWrites) {
       _isOffline = false;
@@ -127,6 +134,21 @@ class AppState extends ChangeNotifier {
         !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
       return;
     }
+    final idx = bills.indexWhere((b) => b.id == billId);
+    if (idx != -1) {
+      bills[idx].isSaved = false;
+      if (error is BillIdCollisionException) {
+        if (_retryableCloudBill?.id == billId) _retryableCloudBill = null;
+      } else {
+        _retryableCloudBill ??= bills[idx];
+      }
+    }
+    if (selectedBill?.id == billId) {
+      selectedBill!.isSaved = false;
+    }
+    if (!firestoreService.hasPendingWrites) {
+      _isOffline = false;
+    }
     cloudError = 'Server rejected offline bill: $error';
     lastNotice = 'Offline bill sync failed.';
     notifyListeners();
@@ -139,6 +161,9 @@ class AppState extends ChangeNotifier {
         currentUid != writeUid ||
         !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
       return;
+    }
+    if (_retryableCloudExpense?.id == expenseId) {
+      _retryableCloudExpense = null;
     }
     lastNotice = 'Expense synchronized with cloud.';
     if (!firestoreService.hasPendingWrites) {
@@ -159,6 +184,19 @@ class AppState extends ChangeNotifier {
         !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
       return;
     }
+    final idx = expenses.indexWhere((e) => e.id == expenseId);
+    if (idx != -1) {
+      if (error is ExpenseIdCollisionException) {
+        if (_retryableCloudExpense?.id == expenseId) {
+          _retryableCloudExpense = null;
+        }
+      } else {
+        _retryableCloudExpense ??= expenses[idx];
+      }
+    }
+    if (!firestoreService.hasPendingWrites) {
+      _isOffline = false;
+    }
     cloudError = 'Server rejected offline expense: $error';
     lastNotice = 'Offline expense sync failed.';
     notifyListeners();
@@ -171,6 +209,9 @@ class AppState extends ChangeNotifier {
         currentUid != writeUid ||
         !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
       return;
+    }
+    if (_retryableHouseholdExpense?.id == expenseId) {
+      _retryableHouseholdExpense = null;
     }
     lastNotice = 'Household expense synchronized with cloud.';
     if (!firestoreService.hasPendingWrites) {
@@ -190,6 +231,19 @@ class AppState extends ChangeNotifier {
         currentUid != writeUid ||
         !_isCurrentAuthenticatedSession(currentUid, currentGen)) {
       return;
+    }
+    final idx = householdExpenses.indexWhere((e) => e.id == expenseId);
+    if (idx != -1) {
+      if (error is ExpenseIdCollisionException) {
+        if (_retryableHouseholdExpense?.id == expenseId) {
+          _retryableHouseholdExpense = null;
+        }
+      } else {
+        _retryableHouseholdExpense ??= householdExpenses[idx];
+      }
+    }
+    if (!firestoreService.hasPendingWrites) {
+      _isOffline = false;
     }
     cloudError = 'Server rejected offline household expense: $error';
     lastNotice = 'Offline household expense sync failed.';
@@ -275,12 +329,41 @@ class AppState extends ChangeNotifier {
   String language = 'English';
   SharedPreferences? _prefs;
   static const String _themePrefKey = 'user_theme_mode';
+  static const String _pendingFcmUnregisterPrefKey =
+      'pending_fcm_unregister_uid';
+  bool _reconcilingPendingFcmUnregister = false;
+
+  @visibleForTesting
+  Future<void> reconcilePendingFcmUnregister(String currentUid) async {
+    if (_disposed || _reconcilingPendingFcmUnregister) return;
+    final pendingUid = _prefs?.getString(_pendingFcmUnregisterPrefKey);
+    if (pendingUid == null || pendingUid.isEmpty) return;
+    if (pendingUid == currentUid) {
+      await _prefs?.remove(_pendingFcmUnregisterPrefKey);
+      return;
+    }
+    _reconcilingPendingFcmUnregister = true;
+    try {
+      await _notificationService
+          .unregisterTokenForUser(pendingUid)
+          .timeout(const Duration(seconds: 3));
+      if (!_disposed &&
+          _prefs?.getString(_pendingFcmUnregisterPrefKey) == pendingUid) {
+        await _prefs?.remove(_pendingFcmUnregisterPrefKey);
+      }
+    } catch (_) {
+      // Retain pending UID for next retry if cleanup fails or times out.
+    } finally {
+      _reconcilingPendingFcmUnregister = false;
+    }
+  }
 
   void _loadPersistedTheme() {
     final prefs = _prefs;
     if (prefs != null) {
       _applyThemeString(prefs.getString(_themePrefKey));
       _localeCode = prefs.getString(_localePrefKey) == 'hi' ? 'hi' : 'en';
+      language = _languageLabelForLocale(_localeCode);
       _hasSelectedLanguage = prefs.getBool(_localeSelectedPrefKey) ?? false;
       if (prefs.containsKey(_telemetryConsentKey)) {
         telemetryConsent = prefs.getBool(_telemetryConsentKey) ?? false;
@@ -299,6 +382,7 @@ class AppState extends ChangeNotifier {
             }
             if (savedLocale != null) {
               _localeCode = savedLocale == 'hi' ? 'hi' : 'en';
+              language = _languageLabelForLocale(_localeCode);
             }
             if (savedSelected != null) {
               _hasSelectedLanguage = savedSelected;
@@ -338,26 +422,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool _isNetworkError(dynamic error) {
-    if (error == null) return false;
-    if (error is FirebaseException) {
-      final code = error.code.toLowerCase();
-      if (code == 'unavailable' ||
-          code == 'network-request-failed' ||
-          code == 'deadline-exceeded') {
-        return true;
-      }
-    }
-    final message = error.toString().toLowerCase();
-    return message.contains('network') ||
-        message.contains('offline') ||
-        message.contains('unavailable') ||
-        message.contains('socketexception') ||
-        message.contains('client is offline') ||
-        message.contains('failed host lookup') ||
-        message.contains('connection timed out') ||
-        message.contains('connection closed');
-  }
+  bool _isNetworkError(dynamic error) => FirestoreService.isNetworkError(error);
 
   bool _isRetryingConnection = false;
 
@@ -468,10 +533,14 @@ class AppState extends ChangeNotifier {
   String get localeCode => _localeCode;
   bool get hasSelectedLanguage => _hasSelectedLanguage;
 
+  static String _languageLabelForLocale(String code) =>
+      code == 'hi' ? 'Hindi' : 'English';
+
   void setLocale(String code) {
     final normalized = code == 'hi' ? 'hi' : 'en';
     if (_localeCode == normalized && _hasSelectedLanguage) return;
     _localeCode = normalized;
+    language = _languageLabelForLocale(normalized);
     _hasSelectedLanguage = true;
     final prefs = _prefs;
     if (prefs != null) {
@@ -813,6 +882,7 @@ class AppState extends ChangeNotifier {
       if (prevUid != null && prevUid.isNotEmpty) {
         unawaited(_notificationService.unregisterTokenForUser(prevUid));
       }
+      unawaited(reconcilePendingFcmUnregister(currentUid));
       unawaited(_notificationService.registerTokenForUser(currentUid));
     }
     _navigationStack.clear();
@@ -1369,12 +1439,6 @@ class AppState extends ChangeNotifier {
 
   Future<bool> signOut() async {
     if (isSigningOut) return false;
-    if (isCloudLoading) {
-      signOutError =
-          'Please wait for the current account update to finish, then try logging out again.';
-      notifyListeners();
-      return false;
-    }
 
     isSigningOut = true;
     signOutError = null;
@@ -1390,7 +1454,10 @@ class AppState extends ChangeNotifier {
           await _notificationService
               .unregisterTokenForUser(fcmUid)
               .timeout(const Duration(seconds: 3));
-        } catch (_) {}
+          _prefs?.remove(_pendingFcmUnregisterPrefKey);
+        } catch (_) {
+          _prefs?.setString(_pendingFcmUnregisterPrefKey, fcmUid);
+        }
       }
       final authInstance = auth;
       final pendingPhoneCleanup = _phoneCredentialCleanupTask;
@@ -1490,20 +1557,6 @@ class AppState extends ChangeNotifier {
     _lastExpenseDoc = null;
     _expensesLoadFuture = null;
     _expensesLoadFutureIsAll = false;
-    _billsLoaded = false;
-    hasMoreBills = false;
-    isLoadingBills = false;
-    isLoadingMoreBills = false;
-    _lastBillDoc = null;
-    _billsLoadFuture = null;
-    _billsLoadFutureIsAll = false;
-    _expensesLoaded = false;
-    hasMoreExpenses = false;
-    isLoadingExpenses = false;
-    isLoadingMoreExpenses = false;
-    _lastExpenseDoc = null;
-    _expensesLoadFuture = null;
-    _expensesLoadFutureIsAll = false;
   }
 
   bool _isCurrentAuthenticatedSession(String uid, int generation) =>
@@ -1570,7 +1623,7 @@ class AppState extends ChangeNotifier {
     lastNotice = '';
     selectedShopName = null;
     supportReference = 'PP-SUP-1042';
-    language = 'English';
+    language = _languageLabelForLocale(_localeCode);
     notificationsEnabled = true;
     spendingSummaryEnabled = true;
     productUpdatesEnabled = false;
@@ -2295,7 +2348,9 @@ class AppState extends ChangeNotifier {
       if (billIndex != -1) bills[billIndex].isSaved = true;
       lastNotice = 'Receipt saved to cloud.';
       cloudError = null;
-      _isOffline = false;
+      if (!firestoreService.hasPendingWrites) {
+        _isOffline = false;
+      }
       return true;
     } catch (e) {
       if (uid == null || !_isCurrentAuthenticatedSession(uid, authGeneration)) {
@@ -2305,8 +2360,12 @@ class AppState extends ChangeNotifier {
       lastNotice = 'Failed to save receipt to cloud: $e';
       return false;
     } finally {
-      isCloudLoading = false;
-      notifyListeners();
+      if (!_disposed &&
+          uid != null &&
+          _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        isCloudLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -2677,8 +2736,15 @@ class AppState extends ChangeNotifier {
       _isOffline =
           firestoreService.lastOperationWasOffline ||
           firestoreService.hasPendingWrites;
+      cloudError = null;
       return true;
-    } catch (_) {
+    } catch (e) {
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        if (_isNetworkError(e)) {
+          _isOffline = true;
+        }
+        cloudError = e.toString();
+      }
       return false;
     } finally {
       if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
@@ -2850,8 +2916,15 @@ class AppState extends ChangeNotifier {
       _isOffline =
           firestoreService.lastOperationWasOffline ||
           firestoreService.hasPendingWrites;
+      cloudError = null;
       return true;
-    } catch (_) {
+    } catch (e) {
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        if (_isNetworkError(e)) {
+          _isOffline = true;
+        }
+        cloudError = e.toString();
+      }
       return false;
     } finally {
       if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
@@ -2905,8 +2978,15 @@ class AppState extends ChangeNotifier {
       }
       _lastHouseholdExpenseDoc = page.lastDocument;
       hasMoreHouseholdExpenses = page.hasMore;
+      cloudError = null;
       return true;
-    } catch (_) {
+    } catch (e) {
+      if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
+        if (_isNetworkError(e)) {
+          _isOffline = true;
+        }
+        cloudError = e.toString();
+      }
       return false;
     } finally {
       if (!_disposed && _isCurrentAuthenticatedSession(uid, authGeneration)) {
@@ -4287,10 +4367,16 @@ class AppState extends ChangeNotifier {
       return false;
     }
 
+    final uid = user.uid;
+    final authGeneration = _authEventGeneration;
+
     deletionError = null;
     notifyListeners();
 
     final completer = Completer<bool>();
+
+    bool isCurrentSession() =>
+        !_disposed && _isCurrentAuthenticatedSession(uid, authGeneration);
 
     try {
       await auth!.verifyPhoneNumber(
@@ -4298,32 +4384,84 @@ class AppState extends ChangeNotifier {
         timeout: const Duration(seconds: 60),
         forceResendingToken: deletionResendToken,
         verificationCompleted: (PhoneAuthCredential credential) async {
+          if (!isCurrentSession()) {
+            if (!completer.isCompleted) completer.complete(false);
+            return;
+          }
           try {
             await user.reauthenticateWithCredential(credential);
+            if (!isCurrentSession()) {
+              if (!completer.isCompleted) completer.complete(false);
+              return;
+            }
             if (!completer.isCompleted) completer.complete(true);
-          } catch (_) {
-            if (!completer.isCompleted) completer.complete(false);
+          } on FirebaseAuthException catch (e) {
+            if (!isCurrentSession()) {
+              if (!completer.isCompleted) completer.complete(false);
+              return;
+            }
+            deletionError =
+                e.message ??
+                'SMS auto-verification failed. Please try again.';
+            notifyListeners();
+            try {
+              onError?.call(deletionError!);
+              if (!completer.isCompleted) completer.complete(false);
+            } catch (err, st) {
+              if (!completer.isCompleted) completer.completeError(err, st);
+            }
+          } catch (e) {
+            if (!isCurrentSession()) {
+              if (!completer.isCompleted) completer.complete(false);
+              return;
+            }
+            deletionError = 'SMS auto-verification failed: $e';
+            notifyListeners();
+            try {
+              onError?.call(deletionError!);
+              if (!completer.isCompleted) completer.complete(false);
+            } catch (err, st) {
+              if (!completer.isCompleted) completer.completeError(err, st);
+            }
           }
         },
         verificationFailed: (FirebaseAuthException e) {
+          if (!isCurrentSession()) {
+            if (!completer.isCompleted) completer.complete(false);
+            return;
+          }
           deletionError =
               e.message ?? 'SMS verification failed. Check phone connection.';
           notifyListeners();
-          onError?.call(deletionError!);
-          if (!completer.isCompleted) completer.complete(false);
+          try {
+            onError?.call(deletionError!);
+            if (!completer.isCompleted) completer.complete(false);
+          } catch (err, st) {
+            if (!completer.isCompleted) completer.completeError(err, st);
+          }
         },
         codeSent: (String vId, int? resendToken) {
+          if (!isCurrentSession()) {
+            if (!completer.isCompleted) completer.complete(false);
+            return;
+          }
           deletionVerificationId = vId;
           deletionResendToken = resendToken;
-          onCodeSent?.call(vId);
           notifyListeners();
-          if (!completer.isCompleted) completer.complete(true);
+          try {
+            onCodeSent?.call(vId);
+            if (!completer.isCompleted) completer.complete(true);
+          } catch (err, st) {
+            if (!completer.isCompleted) completer.completeError(err, st);
+          }
         },
         codeAutoRetrievalTimeout: (String vId) {
+          if (!isCurrentSession()) return;
           deletionVerificationId = vId;
         },
       );
     } catch (e) {
+      if (!isCurrentSession()) return false;
       deletionError = 'Failed to send verification SMS: $e';
       notifyListeners();
       onError?.call(deletionError!);

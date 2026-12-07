@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 
 class SupportIssueResult {
@@ -70,6 +71,14 @@ class SupportIssueClient {
       final request = await client.postUrl(Uri.parse(_endpoint));
       request.headers.contentType = ContentType.json;
       request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      try {
+        final appCheckToken = await FirebaseAppCheck.instance.getToken();
+        if (appCheckToken != null && appCheckToken.isNotEmpty) {
+          request.headers.set('X-Firebase-AppCheck', appCheckToken);
+        }
+      } catch (_) {
+        // Allow emulator/test environments without App Check initialized.
+      }
       request.write(
         jsonEncode(<String, Object?>{
           'title': redactSensitive(title),

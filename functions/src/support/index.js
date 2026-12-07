@@ -16,6 +16,50 @@ const CATEGORY_LABELS = {
   'Other': ['support'],
 };
 
+function sanitizeGitHubField(value, { singleLine = false } = {}) {
+  let out = String(value || '');
+  if (singleLine) {
+    out = out.replace(/[\r\n]+/g, ' ').trim();
+  }
+  // Neutralize GitHub @mentions so user input cannot ping arbitrary users/teams.
+  out = out.replace(/(^|[^a-zA-Z0-9_`])@([a-zA-Z0-9-]+(?:\/[a-zA-Z0-9-]+)?)/g, '$1@\u200B$2');
+  // Escape HTML tags and Markdown link/image brackets to prevent tracking pixels and phishing links.
+  out = out
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\[/g, '\\[')
+    .replace(/\]/g, '\\]');
+  return out;
+}
+
+function normalizeCategory(rawCategory) {
+  return Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, rawCategory)
+    ? rawCategory
+    : 'Other';
+}
+
+async function verifyAppCheckHeader(
+  req,
+  {
+    isEmulator = process.env.FUNCTIONS_EMULATOR === 'true',
+    verifyTokenFn = (token) => admin.appCheck().verifyToken(token),
+  } = {},
+) {
+  const appCheckToken = (req.get('X-Firebase-AppCheck') || '').trim();
+  if (!appCheckToken) {
+    if (isEmulator) {
+      return { ok: true };
+    }
+    return { ok: false, status: 401, error: 'App Check verification required' };
+  }
+  try {
+    await verifyTokenFn(appCheckToken);
+    return { ok: true };
+  } catch {
+    return { ok: false, status: 401, error: 'Invalid App Check token' };
+  }
+}
+
 const RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 const RATE_LIMIT_MAX = 5;
 
@@ -74,12 +118,18 @@ exports.createSupportIssue = onRequest(
       return;
     }
 
+    const appCheckResult = await verifyAppCheckHeader(req);
+    if (!appCheckResult.ok) {
+      res.status(appCheckResult.status).json({ error: appCheckResult.error });
+      return;
+    }
+
     const body = req.body || {};
-    const title = sanitizeText(body.title, 120);
-    const category = sanitizeText(body.category, 60);
-    const description = sanitizeText(body.description, 4000);
-    const appVersion = sanitizeText(body.appVersion, 40);
-    const deviceInfo = sanitizeText(body.deviceInfo, 200);
+    const title = sanitizeGitHubField(sanitizeText(body.title, 120), { singleLine: true });
+    const category = normalizeCategory(sanitizeText(body.category, 60));
+    const description = sanitizeGitHubField(sanitizeText(body.description, 4000));
+    const appVersion = sanitizeGitHubField(sanitizeText(body.appVersion, 40), { singleLine: true });
+    const deviceInfo = sanitizeGitHubField(sanitizeText(body.deviceInfo, 200), { singleLine: true });
 
     if (title.length < 5 || description.length < 15) {
       res.status(400).json({ error: 'Title and detailed description are required.' });
@@ -138,3 +188,7 @@ exports.createSupportIssue = onRequest(
     }
   },
 );
+
+exports._sanitizeGitHubField = sanitizeGitHubField;
+exports._normalizeCategory = normalizeCategory;
+exports._verifyAppCheckHeader = verifyAppCheckHeader;
