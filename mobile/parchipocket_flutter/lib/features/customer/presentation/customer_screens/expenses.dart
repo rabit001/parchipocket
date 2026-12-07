@@ -1298,7 +1298,9 @@ class _HouseholdExpenseEntryScreenState
     _entryMode = widget.initialMode;
     final now = DateTime.now();
     _expenseDate = DateTime(now.year, now.month, now.day);
-    unawaited(_initializeSpeech());
+    if (_entryMode == 'voice') {
+      unawaited(_initializeSpeech());
+    }
   }
 
   @override
@@ -1310,7 +1312,11 @@ class _HouseholdExpenseEntryScreenState
     WidgetsBinding.instance.removeObserver(this);
     _title.dispose();
     _amount.dispose();
-    unawaited(_cancelSpeech());
+    if (_speechReady ||
+        _speechListenInvoked ||
+        _speechInitialization != null) {
+      unawaited(_cancelSpeech());
+    }
     super.dispose();
   }
 
@@ -1678,6 +1684,9 @@ class _HouseholdExpenseEntryScreenState
               if (value == 'manual' &&
                   (_speech.isListening || _startingListening)) {
                 unawaited(_cancelSpeech());
+              }
+              if (value == 'voice' && !_speechAvailable) {
+                unawaited(_initializeSpeech());
               }
               setState(() {
                 _entryMode = value;

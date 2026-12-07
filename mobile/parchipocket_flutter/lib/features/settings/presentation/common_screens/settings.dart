@@ -1,5 +1,12 @@
 part of '../common_screens.dart';
 
+const String kAppVersion = '0.1.6+6';
+
+String appVersionSubtitle(AppState state) =>
+    state.isDemoMode
+        ? 'Version $kAppVersion · Demo'
+        : 'Version $kAppVersion · Cloud synced';
+
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key, required this.state});
   final AppState state;
@@ -120,7 +127,7 @@ class SettingsScreen extends StatelessWidget {
         _SettingRow(
           icon: Icons.info_outline,
           title: 'About',
-          subtitle: 'Version 0.1.0 · Demo',
+          subtitle: appVersionSubtitle(state),
           onTap: () => state.go('about'),
         ),
         const SizedBox(height: 12),
