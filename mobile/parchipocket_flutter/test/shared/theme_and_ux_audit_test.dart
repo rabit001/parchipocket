@@ -522,5 +522,53 @@ void main() {
         state.dispose();
       },
     );
+
+    testWidgets(
+      '14. SettingsScreen and AboutScreen reflect version 0.1.6+6 and demo/cloud state',
+      (tester) async {
+        final demoState = AppState()..isDemoMode = true;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildPpTheme(),
+            home: SettingsScreen(state: demoState),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Version 0.1.6+6 · Demo'), findsOneWidget);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildPpTheme(),
+            home: AboutScreen(state: demoState),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Version 0.1.6+6 · Demo'), findsOneWidget);
+        expect(find.byType(PpDemoNotice), findsOneWidget);
+        demoState.dispose();
+
+        final authState = AppState()..isDemoMode = false;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildPpTheme(),
+            home: SettingsScreen(state: authState),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Version 0.1.6+6 · Cloud synced'), findsOneWidget);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: buildPpTheme(),
+            home: AboutScreen(state: authState),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Version 0.1.6+6 · Cloud synced'), findsOneWidget);
+        expect(find.byType(PpDemoNotice), findsNothing);
+        expect(find.text('Data shown in this build'), findsNothing);
+        authState.dispose();
+      },
+    );
   });
 }
