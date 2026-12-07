@@ -145,7 +145,7 @@ class FirestoreService {
   bool isNetworkOrOfflineError(dynamic error) =>
       _isNetworkOrOfflineError(error);
 
-  bool _isNetworkOrOfflineError(dynamic error) {
+  static bool isNetworkError(dynamic error) {
     if (error == null) return false;
     if (error is FirebaseException) {
       final code = error.code.toLowerCase();
@@ -164,6 +164,36 @@ class FirestoreService {
         message.contains('failed host lookup') ||
         message.contains('connection timed out') ||
         message.contains('connection closed');
+  }
+
+  bool _isNetworkOrOfflineError(dynamic error) => isNetworkError(error);
+
+  Future<QuerySnapshot<Map<String, dynamic>>?> _getQuerySnapshotWithCacheFallback(
+    Query<Map<String, dynamic>> query,
+  ) async {
+    if (isOfflineMode) {
+      lastOperationWasOffline = true;
+      try {
+        return await query.get(const GetOptions(source: Source.cache));
+      } catch (_) {
+        return null;
+      }
+    }
+    try {
+      final snapshot = await query.get();
+      lastOperationWasOffline = false;
+      return snapshot;
+    } catch (e) {
+      if (isNetworkOrOfflineError(e)) {
+        lastOperationWasOffline = true;
+        try {
+          return await query.get(const GetOptions(source: Source.cache));
+        } catch (_) {
+          return null;
+        }
+      }
+      rethrow;
+    }
   }
 
   FirebaseFirestore get firestore {
@@ -754,23 +784,33 @@ class FirestoreService {
 
     lastOperationWasOffline = true;
     _pendingBillWrites.add(bill.id);
-    final writeFuture = billRef.set(data);
+    final writeUid = _docUid(doc);
+    final writeFuture = billRef
+        .set(data)
+        .then((_) {
+          _pendingBillWrites.remove(bill.id);
+          onBillSynced?.call(bill.id, writeUid);
+        })
+        .catchError((error, stackTrace) async {
+          await _reconcileRejectedWrite(
+            ref: billRef,
+            id: bill.id,
+            writeUid: writeUid,
+            requestedData: data,
+            error: error,
+            pendingWrites: _pendingBillWrites,
+            isSame: _isSameBillIdentity,
+            collisionError: () => BillIdCollisionException(bill.id),
+            onSynced: onBillSynced,
+            onRejected: onBillRejected,
+          );
+        });
     try {
       await billRef.get(const GetOptions(source: Source.cache));
     } catch (_) {
       // Cache read fallback if cache source is unsupported or empty.
     }
-
-    final writeUid = _docUid(doc);
-    writeFuture
-        .then((_) {
-          _pendingBillWrites.remove(bill.id);
-          onBillSynced?.call(bill.id, writeUid);
-        })
-        .catchError((error, stackTrace) {
-          _pendingBillWrites.remove(bill.id);
-          onBillRejected?.call(bill.id, writeUid, error);
-        });
+    unawaited(writeFuture);
   }
 
   /// Applies allowed monotonic bill changes to a record that must already exist.
@@ -983,40 +1023,13 @@ class FirestoreService {
         query = query.startAfterDocument(startAfter);
       }
       query = query.limit(limit);
-      QuerySnapshot<Map<String, dynamic>> snapshot;
-      if (isOfflineMode) {
-        lastOperationWasOffline = true;
-        try {
-          snapshot = await query.get(const GetOptions(source: Source.cache));
-        } catch (_) {
-          return const FirestorePage<DemoBill>(
-            items: <DemoBill>[],
-            lastDocument: null,
-            hasMore: false,
-          );
-        }
-      } else {
-        try {
-          snapshot = await query.get();
-          lastOperationWasOffline = false;
-        } catch (e) {
-          if (_isNetworkOrOfflineError(e)) {
-            lastOperationWasOffline = true;
-            try {
-              snapshot = await query.get(
-                const GetOptions(source: Source.cache),
-              );
-            } catch (_) {
-              return const FirestorePage<DemoBill>(
-                items: <DemoBill>[],
-                lastDocument: null,
-                hasMore: false,
-              );
-            }
-          } else {
-            rethrow;
-          }
-        }
+      final snapshot = await _getQuerySnapshotWithCacheFallback(query);
+      if (snapshot == null) {
+        return const FirestorePage<DemoBill>(
+          items: <DemoBill>[],
+          lastDocument: null,
+          hasMore: false,
+        );
       }
       final writeUid = _docUid(doc);
       final items =
@@ -1101,23 +1114,33 @@ class FirestoreService {
 
     lastOperationWasOffline = true;
     _pendingExpenseWrites.add(expenseId);
-    final writeFuture = expenseRef.set(data);
+    final writeUid = _docUid(doc);
+    final writeFuture = expenseRef
+        .set(data)
+        .then((_) {
+          _pendingExpenseWrites.remove(expenseId);
+          onExpenseSynced?.call(expenseId, writeUid);
+        })
+        .catchError((error, stackTrace) async {
+          await _reconcileRejectedWrite(
+            ref: expenseRef,
+            id: expenseId,
+            writeUid: writeUid,
+            requestedData: data,
+            error: error,
+            pendingWrites: _pendingExpenseWrites,
+            isSame: _isSameExpense,
+            collisionError: () => ExpenseIdCollisionException(expenseId),
+            onSynced: onExpenseSynced,
+            onRejected: onExpenseRejected,
+          );
+        });
     try {
       await expenseRef.get(const GetOptions(source: Source.cache));
     } catch (_) {
       // Cache read fallback.
     }
-
-    final writeUid = _docUid(doc);
-    writeFuture
-        .then((_) {
-          _pendingExpenseWrites.remove(expenseId);
-          onExpenseSynced?.call(expenseId, writeUid);
-        })
-        .catchError((error, stackTrace) {
-          _pendingExpenseWrites.remove(expenseId);
-          onExpenseRejected?.call(expenseId, writeUid, error);
-        });
+    unawaited(writeFuture);
   }
 
   bool _isSameExpense(
@@ -1244,40 +1267,13 @@ class FirestoreService {
         query = query.startAfterDocument(startAfter);
       }
       query = query.limit(limit);
-      QuerySnapshot<Map<String, dynamic>> snapshot;
-      if (isOfflineMode) {
-        lastOperationWasOffline = true;
-        try {
-          snapshot = await query.get(const GetOptions(source: Source.cache));
-        } catch (_) {
-          return const FirestorePage<DemoExpense>(
-            items: <DemoExpense>[],
-            lastDocument: null,
-            hasMore: false,
-          );
-        }
-      } else {
-        try {
-          snapshot = await query.get();
-          lastOperationWasOffline = false;
-        } catch (e) {
-          if (_isNetworkOrOfflineError(e)) {
-            lastOperationWasOffline = true;
-            try {
-              snapshot = await query.get(
-                const GetOptions(source: Source.cache),
-              );
-            } catch (_) {
-              return const FirestorePage<DemoExpense>(
-                items: <DemoExpense>[],
-                lastDocument: null,
-                hasMore: false,
-              );
-            }
-          } else {
-            rethrow;
-          }
-        }
+      final snapshot = await _getQuerySnapshotWithCacheFallback(query);
+      if (snapshot == null) {
+        return const FirestorePage<DemoExpense>(
+          items: <DemoExpense>[],
+          lastDocument: null,
+          hasMore: false,
+        );
       }
       final writeUid = _docUid(doc);
       final items =
@@ -1367,23 +1363,69 @@ class FirestoreService {
 
     lastOperationWasOffline = true;
     _pendingHouseholdWrites.add(expenseId);
-    final writeFuture = expenseRef.set(data);
+    final writeUid = _docUid(doc);
+    final writeFuture = expenseRef
+        .set(data)
+        .then((_) {
+          _pendingHouseholdWrites.remove(expenseId);
+          onHouseholdExpenseSynced?.call(expenseId, writeUid);
+        })
+        .catchError((error, stackTrace) async {
+          await _reconcileRejectedWrite(
+            ref: expenseRef,
+            id: expenseId,
+            writeUid: writeUid,
+            requestedData: data,
+            error: error,
+            pendingWrites: _pendingHouseholdWrites,
+            isSame: _isSameHouseholdExpense,
+            collisionError: () => ExpenseIdCollisionException(expenseId),
+            onSynced: onHouseholdExpenseSynced,
+            onRejected: onHouseholdExpenseRejected,
+          );
+        });
     try {
       await expenseRef.get(const GetOptions(source: Source.cache));
     } catch (_) {
       // Cache read fallback.
     }
+    unawaited(writeFuture);
+  }
 
-    final writeUid = _docUid(doc);
-    writeFuture
-        .then((_) {
-          _pendingHouseholdWrites.remove(expenseId);
-          onHouseholdExpenseSynced?.call(expenseId, writeUid);
-        })
-        .catchError((error, stackTrace) {
-          _pendingHouseholdWrites.remove(expenseId);
-          onHouseholdExpenseRejected?.call(expenseId, writeUid, error);
-        });
+  /// Reconciles a `permission-denied` fallback write against the server in case
+  /// the prior `runTransaction` committed on the server before its ACK was lost.
+  Future<void> _reconcileRejectedWrite({
+    required DocumentReference<Map<String, dynamic>> ref,
+    required String id,
+    required String writeUid,
+    required Map<String, dynamic> requestedData,
+    required Object error,
+    required Set<String> pendingWrites,
+    required bool Function(Map<String, dynamic>, Map<String, dynamic>) isSame,
+    required Object Function() collisionError,
+    required void Function(String id, String writeUid)? onSynced,
+    required void Function(String id, String writeUid, dynamic error)?
+    onRejected,
+  }) async {
+    Object resolvedError = error;
+    if (error is FirebaseException && error.code == 'permission-denied') {
+      try {
+        final serverSnap = await ref.get(const GetOptions(source: Source.server));
+        final serverData = serverSnap.data();
+        if (serverSnap.exists && serverData != null) {
+          if (isSame(serverData, requestedData)) {
+            pendingWrites.remove(id);
+            onSynced?.call(id, writeUid);
+            return;
+          }
+          resolvedError = collisionError();
+        }
+      } catch (_) {
+        // Genuine permission-denied or offline: fall through to onRejected.
+      }
+    }
+    pendingWrites.remove(id);
+    onRejected?.call(id, writeUid, resolvedError);
   }
 
   Future<void> updateHouseholdExpense(HouseholdExpense expense) async {
