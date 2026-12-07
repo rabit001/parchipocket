@@ -16,6 +16,8 @@ class _FakeAuth extends Fake implements FirebaseAuth {
   User? get currentUser => _user;
 }
 
+// cloud_firestore 5.x seals DocumentSnapshot; Fake double is required for unit tests.
+// ignore: subtype_of_sealed_class
 class _FakeSnapshot extends Fake implements DocumentSnapshot<Map<String, dynamic>> {
   _FakeSnapshot(this._exists, this._data);
   final bool _exists;
@@ -28,6 +30,8 @@ class _FakeSnapshot extends Fake implements DocumentSnapshot<Map<String, dynamic
   Map<String, dynamic>? data() => _data;
 }
 
+// cloud_firestore 5.x seals DocumentReference; Fake double is required for unit tests.
+// ignore: subtype_of_sealed_class
 class _FakeDocRef extends Fake implements DocumentReference<Map<String, dynamic>> {
   _FakeDocRef(this.id, this.store);
 
@@ -61,6 +65,8 @@ class _FakeDocRef extends Fake implements DocumentReference<Map<String, dynamic>
   }
 }
 
+// cloud_firestore 5.x seals CollectionReference/Query; Fake double is required for unit tests.
+// ignore: subtype_of_sealed_class
 class _FakeCollectionRef extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _FakeCollectionRef(this.store);

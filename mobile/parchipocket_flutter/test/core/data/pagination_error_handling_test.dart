@@ -19,6 +19,8 @@ class _FakeAuth extends Fake implements FirebaseAuth {
   User? get currentUser => user;
 }
 
+// cloud_firestore 5.x seals DocumentSnapshot; Fake double is required for unit tests.
+// ignore: subtype_of_sealed_class
 class _FakeDocSnapshot extends Fake
     implements DocumentSnapshot<Map<String, dynamic>> {
   _FakeDocSnapshot(this.id);
