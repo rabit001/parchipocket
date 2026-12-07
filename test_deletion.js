@@ -884,6 +884,87 @@ async function runAllTests() {
   });
   assert(boundaryRecreationAttempt.status === 403, '10.9 Profile recreation blocked by security rules when /deletionJobs exists (HTTP 403)');
 
+  // --- 11. SEC-01: CUSTOMER CLAIMED RECEIPTS (VIRTUAL PARENTS, MULTI-OWNER, BATCHING, IDEMPOTENCY) ---
+  console.log('\n--- 11. SEC-01: Customer claimedReceipts Virtual-Parent & Multi-Owner Deletion ---');
+  const sec01Cust = `sec01_cust_${Date.now()}`;
+  const sec01OtherCust = `sec01_other_${Date.now()}`;
+  const sec01EmptyCust = `sec01_empty_${Date.now()}`;
+  await admin.auth().createUser({ uid: sec01Cust });
+  await admin.auth().createUser({ uid: sec01EmptyCust });
+
+  await db.collection('users').doc(sec01Cust).set({
+    name: 'SEC01 Customer',
+    role: 'customer',
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await db.collection('users').doc(sec01Cust).collection('householdExpenses').doc('exp_sec01').set({
+    title: 'Milk',
+    amount: 50,
+  });
+
+  // Existing owner doc + nested bill
+  await db.collection('users').doc(sec01Cust).collection('claimedReceipts').doc('owner_existing').set({
+    createdAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  await db.collection('users').doc(sec01Cust).collection('claimedReceipts').doc('owner_existing').collection('bills').doc('bill_existing_1').set({
+    ownerUid: 'owner_existing',
+    receipt: { store: 'Existing Store', total: 100 },
+  });
+
+  // Virtual/non-existent owner docs + >50 nested bills (tests batching + virtual parent discovery)
+  for (let i = 0; i < 55; i++) {
+    await db.collection('users').doc(sec01Cust).collection('claimedReceipts').doc('owner_virtual_1').collection('bills').doc(`bill_v1_${i}`).set({
+      ownerUid: 'owner_virtual_1',
+      receipt: { store: 'Virtual Store 1', total: 10 + i },
+    });
+  }
+  await db.collection('users').doc(sec01Cust).collection('claimedReceipts').doc('owner_virtual_2').collection('bills').doc('bill_v2_1').set({
+    ownerUid: 'owner_virtual_2',
+    receipt: { store: 'Virtual Store 2', total: 200 },
+  });
+
+  // Unrelated customer's claimedReceipts must remain untouched
+  await db.collection('users').doc(sec01OtherCust).collection('claimedReceipts').doc('owner_virtual_1').collection('bills').doc('bill_other_1').set({
+    ownerUid: 'owner_virtual_1',
+    receipt: { store: 'Other Store', total: 99 },
+  });
+
+  const sec01Res = await deleteUserAccount.run({
+    auth: { uid: sec01Cust, token: { auth_time: Math.floor(Date.now() / 1000) } },
+    data: {},
+  });
+  assert(sec01Res.completed === true, '11.1 Customer with virtual & existing claimedReceipts deleted');
+
+  const existingBillsAfter = await db.collection('users').doc(sec01Cust).collection('claimedReceipts').doc('owner_existing').collection('bills').get();
+  const virtual1BillsAfter = await db.collection('users').doc(sec01Cust).collection('claimedReceipts').doc('owner_virtual_1').collection('bills').get();
+  const virtual2BillsAfter = await db.collection('users').doc(sec01Cust).collection('claimedReceipts').doc('owner_virtual_2').collection('bills').get();
+  const householdAfter = await db.collection('users').doc(sec01Cust).collection('householdExpenses').get();
+  const otherCustBillsAfter = await db.collection('users').doc(sec01OtherCust).collection('claimedReceipts').doc('owner_virtual_1').collection('bills').get();
+
+  assert(existingBillsAfter.empty, '11.2 Existing-owner claimedReceipts/bills deleted');
+  assert(virtual1BillsAfter.empty, '11.3 Virtual-owner 1 (>50) claimedReceipts/bills deleted');
+  assert(virtual2BillsAfter.empty, '11.4 Virtual-owner 2 claimedReceipts/bills deleted');
+  assert(householdAfter.empty, '11.5 Other user collections (householdExpenses) deleted');
+  assert(otherCustBillsAfter.size === 1, '11.6 Unrelated user claimedReceipts untouched');
+
+  // Empty claimedReceipts customer + idempotent re-run
+  await db.collection('users').doc(sec01EmptyCust).set({
+    name: 'SEC01 Empty',
+    role: 'customer',
+    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+  });
+  const sec01EmptyRes = await deleteUserAccount.run({
+    auth: { uid: sec01EmptyCust, token: { auth_time: Math.floor(Date.now() / 1000) } },
+    data: {},
+  });
+  assert(sec01EmptyRes.completed === true, '11.7 Customer with empty claimedReceipts deleted');
+
+  const sec01RerunRes = await deleteUserAccount.run({
+    auth: { uid: sec01Cust, token: { auth_time: Math.floor(Date.now() / 1000) } },
+    data: {},
+  });
+  assert(sec01RerunRes.completed === true && sec01RerunRes.message.includes('already been deleted'), '11.8 Re-running deletion is idempotent');
+
   console.log(`\n=============================================================`);
   console.log(` ALL SEC-03 VERIFICATION TESTS PASSED: ${passedTests} passed, ${failedTests} failed`);
   console.log('=============================================================\n');
