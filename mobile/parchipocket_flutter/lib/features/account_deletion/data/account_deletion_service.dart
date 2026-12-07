@@ -33,23 +33,48 @@ class AccountDeletionService {
   /// 3. Emulator URL when `PP_USE_EMULATOR` or `USE_FIREBASE_EMULATOR` is enabled
   ///    (10.0.2.2 on Android, 127.0.0.1 on desktop / tests)
   /// 4. Default production us-central1 Cloud Function endpoint
-  String get endpointUrl {
-    if (_customFunctionsUrl != null && _customFunctionsUrl.isNotEmpty) {
-      return _customFunctionsUrl;
-    }
-    const envUrl = String.fromEnvironment('PP_FUNCTIONS_URL');
-    if (envUrl.isNotEmpty) {
-      return envUrl;
-    }
-    const useEmulator =
-        bool.fromEnvironment('PP_USE_EMULATOR') ||
-        bool.fromEnvironment('USE_FIREBASE_EMULATOR');
+  String get endpointUrl => resolveEndpointUrl(
+    customFunctionsUrl: _customFunctionsUrl,
+    envFunctionsUrl: const String.fromEnvironment('PP_FUNCTIONS_URL'),
+    useEmulator:
+        const bool.fromEnvironment('PP_USE_FIREBASE_EMULATOR') ||
+        const bool.fromEnvironment('PP_USE_EMULATOR') ||
+        const bool.fromEnvironment('USE_FIREBASE_EMULATOR'),
+    isAndroid: Platform.isAndroid,
+  );
+
+  static String resolveEndpointUrl({
+    String? customFunctionsUrl,
+    String envFunctionsUrl = '',
+    bool useEmulator = false,
+    bool isAndroid = false,
+  }) {
+    final custom =
+        (customFunctionsUrl != null && customFunctionsUrl.isNotEmpty)
+            ? customFunctionsUrl
+            : null;
+    final env = envFunctionsUrl.isNotEmpty ? envFunctionsUrl : null;
+
     if (useEmulator) {
-      if (Platform.isAndroid) {
+      final override = custom ?? env;
+      if (override != null) {
+        final uri = Uri.tryParse(override);
+        const localHosts = {'127.0.0.1', 'localhost', '10.0.2.2'};
+        if (uri == null || !localHosts.contains(uri.host)) {
+          throw StateError(
+            'Refusing non-local Functions URL "$override" while Firebase emulator mode is enabled.',
+          );
+        }
+        return override;
+      }
+      if (isAndroid) {
         return 'http://10.0.2.2:5001/demo-parchipocket-phase4/us-central1/deleteUserAccount';
       }
       return 'http://127.0.0.1:5001/demo-parchipocket-phase4/us-central1/deleteUserAccount';
     }
+
+    if (custom != null) return custom;
+    if (env != null) return env;
     return 'https://us-central1-parchipocket.cloudfunctions.net/deleteUserAccount';
   }
 
