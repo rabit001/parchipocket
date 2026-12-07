@@ -633,5 +633,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('“stale purchase 99”'), findsNothing);
     });
+
+    testWidgets(
+      'manual mode does not initialize or cancel speech on open and dispose',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: HouseholdExpenseEntryScreen(
+              state: state,
+              initialMode: 'manual',
+              speechRecognition: speech,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(speech.initializeCalls, 0);
+
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pump();
+        expect(speech.initializeCalls, 0);
+
+        await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+        await tester.pumpAndSettle();
+
+        expect(speech.cancelCalls, 0);
+      },
+    );
+
+    testWidgets(
+      'switching from manual to voice initializes speech on demand',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: HouseholdExpenseEntryScreen(
+              state: state,
+              initialMode: 'manual',
+              speechRecognition: speech,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(speech.initializeCalls, 0);
+
+        await tester.tap(find.text('Speak'));
+        await tester.pumpAndSettle();
+        expect(speech.initializeCalls, 1);
+
+        await tester.tap(find.text('Type manually'));
+        await tester.pumpAndSettle();
+        expect(speech.initializeCalls, 1);
+      },
+    );
   });
 }
