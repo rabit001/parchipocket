@@ -95,11 +95,17 @@ class ParchiPocketApp extends StatefulWidget {
 
 class _ParchiPocketAppState extends State<ParchiPocketApp>
     with WidgetsBindingObserver {
+  String? _pendingNotificationRoute;
+
   late final NotificationService _notificationService = NotificationService(
     onNavigate: (route) {
       final safeRoute = NotificationService.sanitizeRoute(route);
-      if (safeRoute != null && state.isAuthenticated && !state.isDemoMode) {
+      if (safeRoute == null) return;
+      if (state.isAuthenticated && !state.isDemoMode) {
+        _pendingNotificationRoute = null;
         state.go(safeRoute);
+      } else {
+        _pendingNotificationRoute = safeRoute;
       }
     },
   );
@@ -110,15 +116,25 @@ class _ParchiPocketAppState extends State<ParchiPocketApp>
       widget.updateManager ??
       AppUpdateManager.forAndroid(preferences: widget.prefs);
 
+  void _flushPendingNotificationRoute() {
+    final pending = _pendingNotificationRoute;
+    if (pending != null && state.isAuthenticated && !state.isDemoMode) {
+      _pendingNotificationRoute = null;
+      state.go(pending);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    state.addListener(_flushPendingNotificationRoute);
     unawaited(_notificationService.initialize());
   }
 
   @override
   void dispose() {
+    state.removeListener(_flushPendingNotificationRoute);
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_notificationService.dispose());
     if (widget.updateManager == null) updateManager.dispose();

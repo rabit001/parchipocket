@@ -42,29 +42,37 @@ async function sendUserNotification(db, messaging, uid, category, payload) {
   const tokens = validDocs.map((d) => d.data().token);
   if (tokens.length === 0) return { sent: 0, skipped: false };
 
-  const response = await messaging.sendEachForMulticast({
-    tokens,
-    notification: {
-      title: payload.title,
-      body: payload.body,
-    },
-    data: {
-      category,
-      route: payload.route || '',
-      eventId: payload.eventId || '',
-    },
-  });
-
+  const FCM_MULTICAST_BATCH_SIZE = 500;
+  let totalSent = 0;
   const deletions = [];
-  response.responses.forEach((res, idx) => {
-    if (!res.success && res.error && INVALID_TOKEN_CODES.has(res.error.code)) {
-      deletions.push(validDocs[idx].ref.delete());
-    }
-  });
+
+  for (let i = 0; i < validDocs.length; i += FCM_MULTICAST_BATCH_SIZE) {
+    const batchDocs = validDocs.slice(i, i + FCM_MULTICAST_BATCH_SIZE);
+    const batchTokens = batchDocs.map((d) => d.data().token);
+    const response = await messaging.sendEachForMulticast({
+      tokens: batchTokens,
+      notification: {
+        title: payload.title,
+        body: payload.body,
+      },
+      data: {
+        category,
+        route: payload.route || '',
+        eventId: payload.eventId || '',
+      },
+    });
+    totalSent += response.successCount;
+    response.responses.forEach((res, idx) => {
+      if (!res.success && res.error && INVALID_TOKEN_CODES.has(res.error.code)) {
+        deletions.push(batchDocs[idx].ref.delete());
+      }
+    });
+  }
+
   if (deletions.length > 0) {
     await Promise.all(deletions);
   }
-  return { sent: response.successCount, cleaned: deletions.length };
+  return { sent: totalSent, cleaned: deletions.length };
 }
 
 exports.isCategoryEnabled = isCategoryEnabled;
@@ -158,29 +166,49 @@ exports.sendMonthlySummaries = onSchedule('0 9 1 * *', async () => {
   });
 });
 
+const USERS_PAGE_SIZE = 200;
+
+async function runPaymentReminders(db, messaging, { pageSize = USERS_PAGE_SIZE } = {}) {
+  let lastDoc = null;
+  while (true) {
+    let query = db.collection('users').orderBy('__name__').limit(pageSize);
+    if (lastDoc) {
+      query = query.startAfter(lastDoc);
+    }
+    const usersSnap = await query.get();
+    if (usersSnap.empty) break;
+
+    for (const userDoc of usersSnap.docs) {
+      if (userDoc.data()?.status === 'deleting') continue;
+      const uid = userDoc.id;
+      const unpaidSnap = await db
+        .collection('users')
+        .doc(uid)
+        .collection('bills')
+        .where('paymentMode', '==', 'Udhaar')
+        .where('isSettled', '==', false)
+        .limit(20)
+        .get();
+      const unsettled = unpaidSnap.docs;
+      if (unsettled.length === 0) continue;
+      await sendUserNotification(db, messaging, uid, 'paymentReminders', {
+        title: 'Payment Reminder',
+        body: `You have ${unsettled.length} pending udhaar bill(s).`,
+        route: 'customerHome',
+        eventId: `reminder_${new Date().toISOString().slice(0, 10)}`,
+      });
+    }
+
+    if (usersSnap.docs.length < pageSize) break;
+    lastDoc = usersSnap.docs[usersSnap.docs.length - 1];
+  }
+}
+
+exports.runPaymentReminders = runPaymentReminders;
+
 exports.sendPaymentReminders = onSchedule('0 9 * * *', async () => {
   const adm = ensureAdmin();
   const db = adm.firestore();
   const messaging = adm.messaging();
-  const usersSnap = await db.collection('users').get();
-  for (const userDoc of usersSnap.docs) {
-    if (userDoc.data()?.status === 'deleting') continue;
-    const uid = userDoc.id;
-    const unpaidSnap = await db
-      .collection('users')
-      .doc(uid)
-      .collection('bills')
-      .where('paymentMode', '==', 'Udhaar')
-      .where('isSettled', '==', false)
-      .limit(20)
-      .get();
-    const unsettled = unpaidSnap.docs;
-    if (unsettled.length === 0) continue;
-    await sendUserNotification(db, messaging, uid, 'paymentReminders', {
-      title: 'Payment Reminder',
-      body: `You have ${unsettled.length} pending udhaar bill(s).`,
-      route: 'customerHome',
-      eventId: `reminder_${new Date().toISOString().slice(0, 10)}`,
-    });
-  }
+  await runPaymentReminders(db, messaging);
 });
