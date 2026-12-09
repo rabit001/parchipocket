@@ -135,7 +135,7 @@ class NotificationService {
       const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
       const initSettings = InitializationSettings(android: androidInit);
       await _local.initialize(
-        initSettings,
+        settings: initSettings,
         onDidReceiveNotificationResponse: (details) {
           final safeRoute = sanitizeRoute(details.payload);
           if (safeRoute != null) {
@@ -372,10 +372,10 @@ class NotificationService {
       return false;
     }
     await _local.show(
-      id,
-      title,
-      body,
-      NotificationDetails(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           channelIdFor(category),
           channelNameFor(category),
