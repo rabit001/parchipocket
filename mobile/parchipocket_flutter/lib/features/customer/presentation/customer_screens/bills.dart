@@ -403,8 +403,17 @@ class _ScanBillScreenState extends State<ScanBillScreen> {
 
   Future<void> _claim() async {
     if (_claiming) return;
+    final trimmedCode = code.text.trim().toLowerCase();
+    if (trimmedCode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please enter a claim code or scan a QR code.'),
+        ),
+      );
+      return;
+    }
     if (widget.state.isDemoMode || !widget.state.isAuthenticated) {
-      final searchCode = code.text.trim().toLowerCase();
+      final searchCode = trimmedCode;
       final found =
           widget.state.bills
               .where(
@@ -434,14 +443,25 @@ class _ScanBillScreenState extends State<ScanBillScreen> {
       if (mounted) widget.state.openClaimedReceipt(receipt);
     } catch (error) {
       if (mounted) {
+        final cleanMessage = error.toString().replaceFirst(
+          RegExp(r'^(Exception|StateError|FormatException):\s*'),
+          '',
+        ).trim();
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not claim receipt: $error')),
+          SnackBar(
+            content: Text(
+              cleanMessage.isEmpty
+                  ? 'Could not claim receipt. Please check the code and try again.'
+                  : 'Could not claim receipt: $cleanMessage',
+            ),
+          ),
         );
       }
     } finally {
       if (mounted) {
         setState(() {
           _claiming = false;
+          _scanHandled = false;
         });
       }
     }

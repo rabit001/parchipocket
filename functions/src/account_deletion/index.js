@@ -541,7 +541,17 @@ async function deleteUserCollectionsFenced(db, userRef, session, batchSize = 50)
     collections = [];
   }
 
-  const knownNames = ['bills', 'expenses', 'householdExpenses', 'savedShops', 'claimedReceipts', 'claimedReceiptsIndex'];
+  const knownNames = [
+    'bills',
+    'expenses',
+    'householdExpenses',
+    'savedShops',
+    'claimedReceipts',
+    'claimedReceiptsIndex',
+    'fcmTokens',
+    'notificationPreferences',
+    'supportRateLimit',
+  ];
   const colMap = new Map();
   for (const c of collections) {
     colMap.set(c.id, c);
@@ -553,26 +563,22 @@ async function deleteUserCollectionsFenced(db, userRef, session, batchSize = 50)
   }
 
   for (const col of colMap.values()) {
-    let hasMore = true;
-    while (hasMore) {
-      const snap = await col.limit(batchSize).get();
-      if (snap.empty) {
-        hasMore = false;
-        break;
-      }
+    // listDocuments() discovers both existing docs and virtual parent docs
+    // (e.g. users/{uid}/claimedReceipts/{ownerUid} with nested bills/).
+    const docRefs = await col.listDocuments();
+    for (let i = 0; i < docRefs.length; i += batchSize) {
+      const chunk = docRefs.slice(i, i + batchSize);
 
-      // Check for nested subcollections (e.g. claimedReceipts/{issuer}/bills)
-      for (const doc of snap.docs) {
+      for (const docRef of chunk) {
         let subcols = [];
         try {
-          subcols = await doc.ref.listCollections();
+          subcols = await docRef.listCollections();
         } catch (_) {
           subcols = [];
         }
 
-        // If claimedReceipts, also explicitly check bills subcollection
-        if (col.id === 'claimedReceipts' && !subcols.some(s => s.id === 'bills')) {
-          subcols.push(doc.ref.collection('bills'));
+        if (col.id === 'claimedReceipts' && !subcols.some((s) => s.id === 'bills')) {
+          subcols.push(docRef.collection('bills'));
         }
 
         for (const subcol of subcols) {
@@ -593,16 +599,12 @@ async function deleteUserCollectionsFenced(db, userRef, session, batchSize = 50)
         }
       }
 
-      // Transactionally fenced deletion of current batch
+      // Transactionally fenced deletion of current batch (safe no-op for virtual parents)
       await session.runFencedTransaction(async (t) => {
-        for (const doc of snap.docs) {
-          t.delete(doc.ref);
+        for (const docRef of chunk) {
+          t.delete(docRef);
         }
       });
-
-      if (snap.docs.length < batchSize) {
-        hasMore = false;
-      }
     }
   }
 

@@ -191,11 +191,13 @@ class HelpScreen extends StatelessWidget {
             subtitle: 'Preview printer setup',
             onTap: () => state.go('printerSettings'),
           ),
-        const SizedBox(height: 14),
-        const PpDemoNotice(
-          message:
-              'Customer care is a visual flow in this starter. There is no support mailbox, phone line or ticket service connected.',
-        ),
+        if (state.isDemoMode) ...<Widget>[
+          const SizedBox(height: 14),
+          const PpDemoNotice(
+            message:
+                'Customer care is a visual flow in Demo Mode. Sign in to submit real support tickets.',
+          ),
+        ],
       ],
     ),
   );
@@ -374,7 +376,7 @@ class _SupportScreenState extends State<SupportScreen> {
             title: title,
             category: issueType,
             description: desc,
-            appVersion: '0.1.6+6',
+            appVersion: kAppVersion,
             deviceInfo: Theme.of(context).platform.name,
             contact: contact.text.trim(),
           );

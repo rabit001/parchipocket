@@ -111,9 +111,9 @@ class AboutScreen extends StatelessWidget {
             ? 'shopSettings'
             : 'vendorProfile',
     body: ListView(
-      children: const <Widget>[
-        SizedBox(height: 20),
-        Center(
+      children: <Widget>[
+        const SizedBox(height: 20),
+        const Center(
           child: CircleAvatar(
             radius: 39,
             backgroundColor: PpColors.forest,
@@ -127,34 +127,37 @@ class AboutScreen extends StatelessWidget {
             ),
           ),
         ),
-        SizedBox(height: 12),
-        Text(
+        const SizedBox(height: 12),
+        const Text(
           'ParchiPocket',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800),
         ),
-        SizedBox(height: 5),
+        const SizedBox(height: 5),
         Text(
-          'Version 0.1.0 · Frontend starter',
+          appVersionSubtitle(state),
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 11, color: PpColors.secondary),
+          style: const TextStyle(fontSize: 11, color: PpColors.secondary),
         ),
-        SizedBox(height: 22),
-        PpDemoNotice(
-          message:
-              'This is a functional UI starter with local in-memory demo state. Authentication, remote database, secure receipt links, actual QR scanning, PDF export and printer integration remain to be built.',
-        ),
-        SizedBox(height: 18),
-        _PrivacyTile(
+        const SizedBox(height: 22),
+        if (state.isDemoMode) ...<Widget>[
+          const PpDemoNotice(
+            message:
+                'This is a functional UI starter with local in-memory demo state. Authentication, remote database, secure receipt links, actual QR scanning, PDF export and printer integration remain to be built.',
+          ),
+          const SizedBox(height: 18),
+        ],
+        const _PrivacyTile(
           title: 'Purpose',
           detail:
               'Help customers keep small purchase receipts and help small sellers organise bills, sales, expenses and udhaar.',
         ),
-        _PrivacyTile(
-          title: 'Data shown in this build',
-          detail:
-              'Sample records are for testing interface and workflow only. Do not use this demo as a business ledger.',
-        ),
+        if (state.isDemoMode)
+          const _PrivacyTile(
+            title: 'Data shown in this build',
+            detail:
+                'Sample records are for testing interface and workflow only. Do not use this demo as a business ledger.',
+          ),
       ],
     ),
   );
