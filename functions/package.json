@@ -10,7 +10,7 @@
     "test": "mocha test/firestore.rules.test.js"
   },
   "dependencies": {
-    "firebase-admin": "^13.1.0",
+    "firebase-admin": "^14.5.1",
     "firebase-functions": "^6.3.2"
   },
   "devDependencies": {
