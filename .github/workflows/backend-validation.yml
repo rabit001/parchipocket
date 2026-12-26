@@ -215,7 +215,7 @@ jobs:
           echo "name=ParchiPocket v${version} Debug Preview (run ${GITHUB_RUN_NUMBER}, attempt ${GITHUB_RUN_ATTEMPT})" >> "$GITHUB_OUTPUT"
       - name: Create draft release and upload verified APK
         id: create-draft-release
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           tag_name: ${{ steps.release-meta.outputs.tag }}
           name: ${{ steps.release-meta.outputs.name }}
